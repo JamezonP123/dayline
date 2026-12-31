@@ -123,6 +123,16 @@ fieldset .chips{margin-top:10px}
 .sums dt{color:var(--soft);font-size:15px}
 .sums dd{margin:0;font:600 26px/1.25 var(--num)}.sums small{font-size:16px;font-weight:500;color:var(--soft)}
 .sums+h2{margin-top:28px}
+.medals{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.medals li{border:2px dashed var(--line);border-radius:12px;padding:14px 16px}
+.medals .got{border:2px solid var(--c);background:color-mix(in srgb,var(--c) 18%,var(--surface))}
+.medals b{display:block;font-size:34px;line-height:1;font-weight:600}
+.medals span{display:block;font-size:15px}
+.medals .at{margin-top:8px;color:var(--soft)}.medals .got .at{color:inherit}
+.cheer{text-align:center;padding-bottom:4px}
+.cheer .big{font-size:26px;margin:-26px -26px 22px;padding:40px 20px 28px;background:color-mix(in srgb,var(--c) 26%,var(--surface))}
+.cheer .big b{font-size:112px;line-height:.86}
+.cheer h2{margin-bottom:8px}.cheer .btn{margin-top:20px;min-width:140px}
 .plot{position:relative;height:190px;display:flex;border-bottom:1px solid var(--field);margin-top:8px}
 .col{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font:600 14px/1.5 var(--num);z-index:1}
 .col:hover,.col:focus-visible{background:color-mix(in srgb,var(--ink) 6%,transparent)}
@@ -170,6 +180,8 @@ legend{font-weight:500;font-size:15px;padding:0}
 .gate .brand{margin-bottom:8px}
 .gate h1{font-size:25px}
 
+@media(prefers-reduced-motion:no-preference){.cheer .big b{display:inline-block;animation:arrive .45s cubic-bezier(.2,1.5,.4,1)}}
+@keyframes arrive{from{transform:scale(.5);opacity:0}}
 @media(max-width:760px){
   .wrap{padding:0 14px 60px}
   header{gap:2px;padding:12px 0}
@@ -189,5 +201,6 @@ legend{font-weight:500;font-size:15px;padding:0}
   .sums{gap:14px 32px}
   .settings{grid-template-columns:minmax(0,1fr)}
   dialog{padding:20px}
+  .cheer .big{margin:-20px -20px 20px}
   .spent{gap:12px}.spent input{width:80px!important}
 }
