@@ -34,6 +34,7 @@ If the container uses DHCP, reserve its address in your router so the link keeps
 - **Log time:** press Log on an activity, then enter how long you spent and which day. The activity's own page has one-click buttons for 15 minutes up to 2 hours.
 - **Goals:** each activity can have a total goal (100 hours), a weekly goal (3 hours a week), both or neither. Without a total goal, the bar fills toward the next round number.
 - **Milestones:** each activity marks 10, 25, 50, 100 hours and beyond, plus your own goal, with the date you reached each one.
+- **Calendar:** a year of days, for everything together and for each activity. The square in each day grows with the time you spent. Select a day to see its sessions.
 - **Timer:** if you'd rather not add it up yourself, start a timer from the activity's page. It keeps running with the browser closed.
 - **Keyboard:** `N` logs time.
 - **On your phone:** open the same address and add it to your home screen.

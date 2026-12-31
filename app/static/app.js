@@ -6,7 +6,7 @@ const ICON = {
 };
 const svg = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 
-const S = { settings: {}, activities: [], running: null, recent: [], entries: [], offset: 0, sort: "recent", all: false, offline: false };
+const S = { settings: {}, activities: [], running: null, recent: [], entries: [], year: [], yearKey: "", day: null, scroll: null, offset: 0, sort: "recent", all: false, offline: false };
 try { S.sort = localStorage.getItem("sort") || "recent"; } catch {}
 
 /* ---------- time ---------- */
@@ -109,6 +109,13 @@ async function load(force = true) {
   const { settings, activities, running, recent, version, open } = state;
   Object.assign(S, { settings, activities, running, recent, version, noPassword: open, entries: list.entries });
   if (first && settings.week_start !== 1) return load(force);
+  // The main page's calendar needs a year of sessions, so it's only fetched when something has changed.
+  const yearKey = JSON.stringify([activities, recent, dayKey(today())]);
+  if (page() === "home" && (force || yearKey !== S.yearKey)) {
+    const year = await api("GET", `entries?from=${sec(calendarStart(today(), settings.week_start))}`);
+    if (seq !== loadSeq) return;
+    S.year = year.entries; S.yearKey = yearKey;
+  }
   const seen = JSON.stringify([settings, activities, running, recent, open, list.entries]);
   if (force || seen !== lastSeen) { lastSeen = seen; applyTheme(); render(); }
 }
@@ -138,6 +145,8 @@ function render() {
     <span class="clock num" id="elapsed"></span><button class="since" data-act="discard">Discard</button><button class="go" data-act="stop">Stop and log</button></div>` : "";
   const active = document.activeElement?.closest?.("#view [data-key]")?.dataset.key;
   $("#view").innerHTML = { home: homeView, activity: activityView, settings: settingsView }[page()]();
+  const grid = $(".cal-scroll"); // starts at the newest weeks when it's too wide for the screen
+  if (grid) grid.scrollLeft = S.scroll ?? grid.scrollWidth;
   if (active) $(`#view [data-key="${CSS.escape(active)}"]`)?.focus({ preventScroll: true });
   tick();
 }
@@ -154,6 +163,7 @@ function homeView() {
       ${list.length > 1 ? `<label><span class="sr">Order</span><select data-set="sort" data-key="sort">${Object.entries(SORTS).map(([k, l]) => `<option value="${k}" ${k === S.sort ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
       <button class="btn" data-act="new" data-key="new">New activity</button></div>
     <div class="shelf">${list.map(tile).join("")}</div>
+    ${S.recent.length ? calendar(S.year, true) : ""}
     ${S.recent.length ? `<section class="panel log"><h2>Recent sessions</h2>${sessions(S.recent, true)}</section>` : ""}
     ${old.length ? `<section class="panel log"><h2>Archived</h2><ul class="rows plain">${old.map((a) => `<li><a class="main" href="#activity/${a.id}"><b>${dot(color(a.id))}${esc(a.name)}</b></a><span class="len num">${hours(total(a))}</span></li>`).join("")}</ul></section>` : ""}`;
 }
@@ -191,8 +201,32 @@ function activityView() {
     ${a.sessions ? `<div><dt>Average session</dt><dd>${dur(a.logged / a.sessions)}</dd></div>` : ""}</dl>
     ${a.sessions ? weeksChart(a) : ""}</section>
   <section class="panel log"><h2>Milestones</h2>${medals(a)}</section>
+  ${a.sessions ? calendar(S.entries, false, a.id) : ""}
   <section class="panel log"><h2>Sessions</h2>${shown.length ? sessions(shown) : `<p class="soft" style="margin-top:6px">Nothing logged yet. Add your first session above.</p>`}
     ${S.entries.length > shown.length ? `<button class="link" data-act="all">Show all ${S.entries.length} sessions</button>` : ""}</section>`;
+}
+
+/* A year of days. The square in each day grows with the time spent, so it doesn't rely on color. */
+function calendar(entries, named, id) {
+  const cal = calendarYear(entries, today(), S.settings.week_start), long = { weekday: "long", month: "long", day: "numeric", year: "numeric" };
+  const all = cal.weeks.flat().filter(Boolean), stop = all.some((d) => d.key === S.day) ? S.day : all.at(-1).key;
+  let month = -1, gap = 9;
+  const months = cal.weeks.map((w) => {
+    const m = w[0].date.getMonth(); gap++;
+    if (m === month || gap < 3) return "<span></span>";
+    month = m; gap = 0;
+    return `<span>${date(w[0].date, { month: "short" })}</span>`;
+  }).join("");
+  const cell = (d) => !d ? "<i></i>" : `<button data-act="day" data-day="${d.key}" data-key="c${d.key}" tabindex="${d.key === stop ? 0 : -1}" aria-pressed="${d.key === S.day}"
+    aria-label="${date(d.date, long)}: ${d.seconds ? dur(d.seconds) : "nothing logged"}" data-tip="${esc(JSON.stringify([date(d.date, { weekday: "short", month: "short", day: "numeric", year: "numeric" }), d.seconds ? `${dur(d.seconds)} in ${d.count} session${d.count === 1 ? "" : "s"}` : "Nothing logged"]))}"><i class="l${dayLevel(d.seconds, cal.max)}"></i></button>`;
+  const picked = all.find((d) => d.key === S.day), list = picked?.count ? entries.filter((e) => dayKey(new Date(e.start * 1000)) === S.day) : [];
+  return `<section class="panel log" style="--c:${id ? color(id) : "var(--accent)"}"><div class="calhead"><h2>Past year</h2>
+      <p class="soft">${cal.days ? `${hours(cal.total)} on ${cal.days} day${cal.days === 1 ? "" : "s"}` : "Nothing logged in the past year"}</p></div>
+    <div class="cal"><div class="cal-days" aria-hidden="true">${cal.weeks[0].map((d, i) => `<span>${i % 2 ? "" : date(d.date, { weekday: "short" })}</span>`).join("")}</div>
+      <div class="cal-scroll"><div class="cal-months" aria-hidden="true">${months}</div>
+        <div class="cal-grid" role="group" aria-label="Time logged each day. Use the arrow keys to move between days.">${cal.weeks.map((w) => w.map(cell).join("")).join("")}</div></div></div>
+    <p class="cal-key soft" aria-hidden="true">Less ${[1, 2, 3, 4].map((n) => `<span><i class="l${n}"></i></span>`).join("")} More${cal.max ? `, up to ${dur(cal.max)} in a day` : ""}</p>
+    ${picked ? `<div class="cal-day"><h3>${date(picked.date, long)}</h3>${list.length ? sessions(list, named) : '<p class="soft">Nothing logged.</p>'}</div>` : ""}</section>`;
 }
 
 function medals(a) {
@@ -361,7 +395,7 @@ async function once(fn) { if (busy) return; busy = true; try { await act(fn); } 
 const actions = {
   log: (d) => logDialog({ activity_id: +d.id || (page() === "activity" && !activity(current())?.archived ? current() : undefined) }),
   quick: (d) => once(async () => { await celebrating(async () => { await logged(+d.id, today(), d.m * 60, ""); await load(); }); }),
-  edit: (d) => { const e = [...S.entries, ...S.recent].find((x) => x.id === +d.id); if (e) logDialog(e); },
+  edit: (d) => { const e = [...S.entries, ...S.recent, ...S.year].find((x) => x.id === +d.id); if (e) logDialog(e); },
   new: () => activityDialog(), change: (d) => activityDialog(activity(+d.id)),
   start: (d) => once(async () => { await api("POST", "timer/start", { activity_id: +d.id }); await load(); }),
   stop: () => once(async () => {
@@ -370,6 +404,7 @@ const actions = {
     if (entry) toast(`Logged ${dur(entry.end - entry.start)} of ${activity(entry.activity_id)?.name ?? "time"}`, "Edit", () => logDialog(entry));
   }),
   discard: () => once(async () => { await api("DELETE", `entries/${S.running.id}`); await load(); toast("Timer discarded"); }),
+  day: (d) => { S.day = S.day === d.day ? null : d.day; render(); },
   all: () => { S.all = true; render(); },
   csv: () => act(downloadCsv),
   logout: () => act(async () => { await api("POST", "logout"); boot(); }),
@@ -394,6 +429,15 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || dlg.open || !$("#view") || e.target.closest("input,select,textarea")) return;
   if (e.key === "n" && open().length) { e.preventDefault(); actions.log({}); }
 });
+
+document.addEventListener("keydown", (e) => { // arrow keys move around the calendar
+  const from = e.target.closest?.(".cal-grid button"), step = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 }[e.key];
+  if (!from || !step) return;
+  e.preventDefault();
+  const days = [...from.parentElement.querySelectorAll("button")], to = days[days.indexOf(from) + step];
+  if (to) { from.tabIndex = -1; to.tabIndex = 0; to.focus(); }
+});
+document.addEventListener("scroll", (e) => { if (e.target.classList?.contains("cal-scroll")) { S.scroll = e.target.scrollLeft; hideTip(); } }, true);
 
 /* ---------- tooltip ---------- */
 const tip = $("#tip");
@@ -425,7 +469,7 @@ setInterval(tick, 500);
 const sync = () => { if ($("#view") && !document.hidden && !dlg.open && !busy && page() !== "settings") load(false).catch(() => {}); };
 setInterval(sync, 20000);
 document.addEventListener("visibilitychange", sync);
-addEventListener("hashchange", () => { if ($("#view")) { S.all = false; scrollTo(0, 0); act(load); } });
+addEventListener("hashchange", () => { if ($("#view")) { S.all = false; S.day = S.scroll = null; scrollTo(0, 0); act(load); } });
 let width = innerWidth;
 addEventListener("resize", () => { if ((innerWidth < 600) !== (width < 600) && $("#view")) render(); width = innerWidth; });
 

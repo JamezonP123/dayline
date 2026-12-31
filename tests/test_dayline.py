@@ -76,6 +76,14 @@ class DaylineTest(unittest.TestCase):
         )
         self.assertEqual(status, 400)
 
+    def test_sessions_can_be_listed_from_a_date(self):
+        self.sign_in()
+        _, guitar = self.call("POST", "/api/activities", {"name": "Guitar"})
+        for start in (1000, 9000):
+            self.call("POST", "/api/entries", {"activity_id": guitar["id"], "start": start, "end": start + 60})
+        _, reply = self.call("GET", "/api/entries?from=5000")
+        self.assertEqual([e["start"] for e in reply["entries"]], [9000])
+
     def set_ask_password(self, ask, password="test password"):
         status, _ = self.call("POST", "/api/access", {"ask_password": ask, "current": password})
         return status
