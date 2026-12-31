@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 STATIC = Path(__file__).resolve().parent / "static"
 DATA = Path(os.environ.get("DAYLINE_DATA", "data")).resolve()
 DB_PATH = DATA / "dayline.db"

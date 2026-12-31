@@ -154,7 +154,7 @@ function homeView() {
       ${list.length > 1 ? `<label><span class="sr">Order</span><select data-set="sort" data-key="sort">${Object.entries(SORTS).map(([k, l]) => `<option value="${k}" ${k === S.sort ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
       <button class="btn" data-act="new" data-key="new">New activity</button></div>
     <div class="shelf">${list.map(tile).join("")}</div>
-    ${S.recent.length ? `<section class="panel log"><h2>Latest sessions</h2>${sessions(S.recent, true)}</section>` : ""}
+    ${S.recent.length ? `<section class="panel log"><h2>Recent sessions</h2>${sessions(S.recent, true)}</section>` : ""}
     ${old.length ? `<section class="panel log"><h2>Archived</h2><ul class="rows plain">${old.map((a) => `<li><a class="main" href="#activity/${a.id}"><b>${dot(color(a.id))}${esc(a.name)}</b></a><span class="len num">${hours(total(a))}</span></li>`).join("")}</ul></section>` : ""}`;
 }
 function tile(a) {
