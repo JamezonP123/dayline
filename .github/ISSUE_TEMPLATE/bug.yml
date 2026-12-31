@@ -1,5 +1,5 @@
 name: Something isn't working
-description: Report a problem with Dayline
+description: Report a problem with Hourshelf
 labels: [bug]
 body:
   - type: markdown
@@ -30,5 +30,5 @@ body:
     id: log
     attributes:
       label: Log
-      description: "If it won't start or shows an error. On Linux: journalctl -u dayline -n 30. With Docker: docker compose logs."
+      description: "If it won't start or shows an error. On Linux: journalctl -u hourshelf -n 30. With Docker: docker compose logs."
       render: text

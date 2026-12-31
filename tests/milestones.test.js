@@ -16,7 +16,7 @@ test("landing exactly on a milestone counts", () => {
   assert.equal(milestones([session(1, 1000, 10)], 0, null)[0].reached, true);
 });
 
-test("hours from before Dayline have no date", () => {
+test("hours from before Hourshelf have no date", () => {
   const list = milestones([session(1, 5000, 3)], 23, null);
   assert.deepEqual(list.map((m) => [m.hours, m.reached, m.at]), [[10, true, null], [25, true, 5000], [50, false, null]]);
 });

@@ -2,7 +2,7 @@
 *.png binary
 *.woff2 binary
 
-# Not needed to run Dayline, so left out of release downloads.
+# Not needed to run Hourshelf, so left out of release downloads.
 /.github export-ignore
 /docs export-ignore
 /tests export-ignore

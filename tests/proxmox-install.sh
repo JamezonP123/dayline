@@ -29,7 +29,7 @@ SH
 printf '#!/bin/sh\necho 105\n' > "$fake/pvesh"
 printf '#!/bin/sh\nexit 0\n' > "$fake/getent"
 chmod +x "$fake"/*
-export PATH="$fake:$PATH" DAYLINE_SOURCE="$source" YES=1
+export PATH="$fake:$PATH" HOURSHELF_SOURCE="$source" YES=1
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
 PORT=9124 bash "$here/get.sh"

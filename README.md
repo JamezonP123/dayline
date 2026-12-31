@@ -1,8 +1,8 @@
-# Dayline
+# Hourshelf
 
-[![CI](https://github.com/JamezonP123/dayline/actions/workflows/ci.yml/badge.svg)](https://github.com/JamezonP123/dayline/actions/workflows/ci.yml)
+[![CI](https://github.com/JamezonP123/hourshelf/actions/workflows/ci.yml/badge.svg)](https://github.com/JamezonP123/hourshelf/actions/workflows/ci.yml)
 
-**See how many hours you've put into the things you care about.** Steam counts your hours in every game. Dayline does the same for learning a language, practicing guitar, going to the gym, or anything else you want to get better at. You log the time, and it keeps count on your own server.
+**A shelf for your hours: see how many you've put into the things you care about.** Steam counts your hours in every game. Hourshelf does the same for learning a language, practicing guitar, going to the gym, or anything else you want to get better at. You log the time, and it keeps count on your own server.
 
 ![The main page, with a tile and running total for each activity, and a calendar of the past year](docs/images/main.png)
 
@@ -34,20 +34,20 @@ Whichever way you choose, **open the address right away and create your password
 In your node's **Shell**:
 
 ```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/JamezonP123/dayline/main/get.sh)"
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/JamezonP123/hourshelf/main/get.sh)"
 ```
 
-It asks a few questions, and Enter accepts each default. Then it makes a small unprivileged Debian 12 container (1 core, 512 MB of memory, 4 GB of disk), installs Dayline in it and prints the address.
+It asks a few questions, and Enter accepts each default. Then it makes a small unprivileged Debian 12 container (1 core, 512 MB of memory, 4 GB of disk), installs Hourshelf in it and prints the address.
 
 ### Debian or Ubuntu
 
-The same command, as root. It installs Dayline as a service on port 8080. For another port, put `DAYLINE_PORT=9000` in front.
+The same command, as root. It installs Hourshelf as a service on port 8080. For another port, put `HOURSHELF_PORT=9000` in front.
 
 ### Docker
 
 ```bash
-git clone https://github.com/JamezonP123/dayline.git
-cd dayline
+git clone https://github.com/JamezonP123/hourshelf.git
+cd hourshelf
 docker compose up -d --build
 ```
 
@@ -65,26 +65,26 @@ Your data is kept each time.
 
 - **Proxmox:** in the node's Shell, with your container's number:
   ```bash
-  bash -c "$(curl -fsSL https://raw.githubusercontent.com/JamezonP123/dayline/main/get.sh)" -- update 105
+  bash -c "$(curl -fsSL https://raw.githubusercontent.com/JamezonP123/hourshelf/main/get.sh)" -- update 105
   ```
 - **Debian or Ubuntu:** run the install command again.
 - **Docker:** `git pull`, then `docker compose up -d --build`.
 
-Dayline can also [update itself](docs/guide.md#automatic-updates), and go back to the old version if a new one doesn't start.
+Hourshelf can also [update itself](docs/guide.md#automatic-updates), and go back to the old version if a new one doesn't start.
 
 ## Keeping it safe
 
-Dayline is made for a home network and uses plain HTTP, so **don't open its port to the internet.** To reach it from elsewhere, use a VPN such as Tailscale or WireGuard, or an HTTPS reverse proxy. The [guide](docs/guide.md) covers that, along with backups, restoring and a forgotten password.
+Hourshelf is made for a home network and uses plain HTTP, so **don't open its port to the internet.** To reach it from elsewhere, use a VPN such as Tailscale or WireGuard, or an HTTPS reverse proxy. The [guide](docs/guide.md) covers that, along with backups, restoring and a forgotten password.
 
 ## Built with AI
 
-Most of Dayline was written by Claude, Anthropic's AI model: the code, the tests, the documentation and this page. I chose what it should do, set up the server and the release process, try each version on my own server, and decide what gets merged.
+Most of Hourshelf was written by Claude, Anthropic's AI model: the code, the tests, the documentation and this page. I chose what it should do, set up the server and the release process, try each version on my own server, and decide what gets merged.
 
-You should know that before you run it. To keep it dependable, every change has to pass automated tests before it can be merged, and each release is tested again before it's published. If you find a mistake, please [open an issue](https://github.com/JamezonP123/dayline/issues).
+You should know that before you run it. To keep it dependable, every change has to pass automated tests before it can be merged, and each release is tested again before it's published. If you find a mistake, please [open an issue](https://github.com/JamezonP123/hourshelf/issues).
 
 ## How changes reach a server
 
-I also use Dayline to learn CI/CD, so the whole path from a change to a running server is automatic:
+I also use Hourshelf to learn CI/CD, so the whole path from a change to a running server is automatic:
 
 ```mermaid
 flowchart LR
@@ -98,7 +98,7 @@ flowchart LR
   F -- no --> H[Old version and<br>data are put back]
 ```
 
-[GitHub Actions](.github/workflows) runs the tests, installs Dayline from scratch on Linux and in Docker, and publishes a release when the version number changes. The Proxmox installer is tested against stand-ins for Proxmox's commands. My server [checks for new releases](deploy/dayline-deploy.sh) and pulls them in, so nothing at home has to be open to the internet.
+[GitHub Actions](.github/workflows) runs the tests, installs Hourshelf from scratch on Linux and in Docker, and publishes a release when the version number changes. The Proxmox installer is tested against stand-ins for Proxmox's commands. My server [checks for new releases](deploy/hourshelf-deploy.sh) and pulls them in, so nothing at home has to be open to the internet.
 
 ## Working on it
 
@@ -116,4 +116,4 @@ Ideas and pull requests are welcome. For anything big, please open an issue firs
 
 [MIT](LICENSE). You can use, change and share it, as long as the license stays with it. The bundled fonts, Familjen Grotesk and Instrument Sans, have their own license, the SIL Open Font License, in [`app/static/fonts`](app/static/fonts).
 
-Dayline isn't affiliated with Valve, Steam or Anthropic, or with other apps called Dayline.
+Hourshelf isn't affiliated with Valve, Steam or Anthropic. It was called Dayline up to version 2.7.0.

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Dayline: a self-hosted log of the hours you put into things. Python standard library + SQLite only.
+"""Hourshelf: a self-hosted log of the hours you put into things. Python standard library + SQLite only.
 
   server.py                  run the server
   server.py reset-password   set a new password from the command line
 
-Environment: DAYLINE_HOST (0.0.0.0), DAYLINE_PORT (8080), DAYLINE_DATA (./data)
+Environment: HOURSHELF_HOST (0.0.0.0), HOURSHELF_PORT (8080), HOURSHELF_DATA (./data)
 """
 import getpass
 import hashlib
@@ -26,12 +26,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-VERSION = "2.8.0"
+VERSION = "3.0.0"
 STATIC = Path(__file__).resolve().parent / "static"
-DATA = Path(os.environ.get("DAYLINE_DATA", "data")).resolve()
-DB_PATH = DATA / "dayline.db"
-HOST = os.environ.get("DAYLINE_HOST", "0.0.0.0")
-PORT = int(os.environ.get("DAYLINE_PORT", "8080"))
+DATA = Path(os.environ.get("HOURSHELF_DATA", "data")).resolve()
+DB_PATH = DATA / "hourshelf.db"
+HOST = os.environ.get("HOURSHELF_HOST", "0.0.0.0")
+PORT = int(os.environ.get("HOURSHELF_PORT", "8080"))
 
 SESSION_SECONDS = 90 * 86400
 MAX_BODY = 64 * 1024
@@ -83,6 +83,12 @@ def database():
 def init_db():
     DATA.mkdir(parents=True, exist_ok=True)
     os.umask(0o077)  # the database holds private data
+    old = DATA / "dayline.db"  # its name before version 3
+    if old.exists() and not DB_PATH.exists():
+        for end in ("-wal", "-shm", ""):  # the main file goes last, so this can be picked up again if it's cut short
+            part = Path(f"{old}{end}")
+            if part.exists():
+                part.rename(f"{DB_PATH}{end}")
     con = sqlite3.connect(DB_PATH)
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript(SCHEMA)
@@ -155,7 +161,7 @@ def is_home_address(value):
 
 
 def is_home_name(host):
-    """True for the kind of name used at home: an IP address, "dayline" or "dayline.local"."""
+    """True for the kind of name used at home: an IP address, "hourshelf" or "hourshelf.local"."""
     host = re.sub(r":\d+$", "", host.lower())
     if is_home_address(host) or host == "localhost":
         return True
@@ -485,7 +491,7 @@ def api_logout(db, req):
 
 def api_setup(db, req):
     if get_config(db, "password"):
-        raise ApiError(409, "Dayline is already set up. Sign in instead.")
+        raise ApiError(409, "Hourshelf is already set up. Sign in instead.")
     set_config(db, "password", hash_password(new_password(req.body)))
     req.set_cookie(new_session(db))
     return {}
@@ -518,7 +524,7 @@ PUBLIC = {("GET", "/api/status"): api_status, ("POST", "/api/setup"): api_setup}
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server_version = "Dayline"
+    server_version = "Hourshelf"
     sys_version = ""
     timeout = 60
 
@@ -526,7 +532,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def token(self):
-        match = re.search(r"(?:^|;\s*)dayline=([\w-]+)", self.headers.get("Cookie", ""))
+        match = re.search(r"(?:^|;\s*)(?:hourshelf|dayline)=([\w-]+)", self.headers.get("Cookie", ""))
         return match.group(1) if match else ""
 
     def authed(self, db):
@@ -548,7 +554,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def set_cookie(self, token, age=SESSION_SECONDS):
         secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
-        self.cookie = f"dayline={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}"
+        self.cookie = f"hourshelf={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}{secure}"
 
     def send(self, status, body, ctype="application/json", extra=()):
         self.send_response(status)
@@ -678,7 +684,7 @@ class Handler(BaseHTTPRequestHandler):
                 source.close()
                 copy.close()
             data = path.read_bytes()
-        name = time.strftime("dayline-backup-%Y-%m-%d.db")
+        name = time.strftime("hourshelf-backup-%Y-%m-%d.db")
         self.send(200, data, "application/vnd.sqlite3", [
             ("Content-Disposition", f'attachment; filename="{name}"'), ("Cache-Control", "no-store")])
 
@@ -726,7 +732,7 @@ def main():
         return reset_password()
     if sys.argv[1:]:
         sys.exit(__doc__)
-    print(f"Dayline {VERSION} on http://{HOST}:{PORT}, data in {DATA}", flush=True)
+    print(f"Hourshelf {VERSION} on http://{HOST}:{PORT}, data in {DATA}", flush=True)
     try:
         Server((HOST, PORT), Handler).serve_forever()
     except KeyboardInterrupt:

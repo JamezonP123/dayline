@@ -46,5 +46,5 @@ async function drawYear(canvas, { title, total, unit, line, days, weekStart, row
     put(fit(value, "600 46px Familjen", each - 20), X + n * each, 1186, "600 46px Familjen", white);
     put(fit(label, "400 27px Instrument", each - 20), X + n * each, 1226, "400 27px Instrument", quiet);
   });
-  put("Counted with Dayline", X, 1296, "400 25px Instrument", quiet);
+  put("Counted with Hourshelf", X, 1296, "400 25px Instrument", quiet);
 }

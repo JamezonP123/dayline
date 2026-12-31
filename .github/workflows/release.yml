@@ -45,6 +45,9 @@ jobs:
       - uses: actions/checkout@v7
       - name: Package the app
         run: |
+          git archive --prefix=hourshelf/ --output=hourshelf.tar.gz HEAD
+          sha256sum hourshelf.tar.gz > hourshelf.tar.gz.sha256
+          # Installs from before the rename look for these names when they update themselves.
           git archive --prefix=dayline/ --output=dayline.tar.gz HEAD
           sha256sum dayline.tar.gz > dayline.tar.gz.sha256
       - name: Publish the release
@@ -52,5 +55,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
-          gh release create "$TAG" dayline.tar.gz dayline.tar.gz.sha256 \
+          gh release create "$TAG" hourshelf.tar.gz hourshelf.tar.gz.sha256 dayline.tar.gz dayline.tar.gz.sha256 \
             --target "$GITHUB_SHA" --generate-notes

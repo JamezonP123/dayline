@@ -39,13 +39,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Package it the way a release does
-        run: git archive --prefix=dayline/ --output=dayline.tar.gz HEAD && sha256sum dayline.tar.gz > dayline.tar.gz.sha256
+        run: git archive --prefix=hourshelf/ --output=hourshelf.tar.gz HEAD && sha256sum hourshelf.tar.gz > hourshelf.tar.gz.sha256
       - name: Install it
-        run: sudo DAYLINE_SOURCE="file://$PWD" DAYLINE_PORT=9123 bash get.sh
+        run: sudo HOURSHELF_SOURCE="file://$PWD" HOURSHELF_PORT=9123 bash get.sh
       - name: Update it, and check that the data and port are kept
         run: |
           curl -fsS http://localhost:9123/api/setup -H "Content-Type: application/json" -d '{"password": "test password"}'
-          sudo DAYLINE_SOURCE="file://$PWD" bash get.sh
+          sudo HOURSHELF_SOURCE="file://$PWD" bash get.sh
           curl -fsS http://localhost:9123/api/status | grep '"setup": true'
 
   proxmox:
@@ -54,7 +54,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Package it the way a release does
-        run: git archive --prefix=dayline/ --output=dayline.tar.gz HEAD && sha256sum dayline.tar.gz > dayline.tar.gz.sha256
+        run: git archive --prefix=hourshelf/ --output=hourshelf.tar.gz HEAD && sha256sum hourshelf.tar.gz > hourshelf.tar.gz.sha256
       - name: Run the installer
         run: sudo bash tests/proxmox-install.sh "file://$PWD"
 
@@ -71,3 +71,24 @@ jobs:
           docker compose down
           docker compose up -d --wait
           curl -fsS http://localhost:8080/api/status | grep '"setup": true'
+
+  rename:
+    name: move from Dayline
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install the last version called Dayline, with some data
+        run: |
+          mkdir /tmp/old && git archive v2.7.0 | tar -x -C /tmp/old
+          sudo DAYLINE_PORT=9125 bash /tmp/old/install.sh
+          curl -fsS http://localhost:9125/api/setup -c /tmp/jar -H "Content-Type: application/json" -d '{"password": "test password"}'
+          curl -fsS http://localhost:9125/api/activities -b /tmp/jar -H "Content-Type: application/json" -d '{"name": "Guitar"}'
+      - name: Update it, and check that everything came along
+        run: |
+          sudo bash install.sh
+          curl -fsS "http://localhost:9125/api/state?week=0&fortnight=0" -b /tmp/jar | grep '"name": "Guitar"'
+          systemctl is-active hourshelf
+          ! systemctl is-active dayline
+          test ! -e /opt/dayline

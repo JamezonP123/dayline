@@ -15,7 +15,7 @@ function marksFor(hours, goal) {
 
 /**
  * Milestones for one activity. Each is { hours, reached, at, goal }.
- * `at` is the start of the session that got there, or null for hours put in before Dayline.
+ * `at` is the start of the session that got there, or null for hours put in before Hourshelf.
  */
 function milestones(entries, baseHours, goal) {
   const sessions = [...entries].sort((a, b) => a.start - b.start || a.id - b.id);

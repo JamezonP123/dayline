@@ -1,28 +1,30 @@
 #!/usr/bin/env bash
-# Run once inside the Dayline container: bash setup.sh YOUR-USERNAME/dayline
+# Run once inside the Hourshelf container: bash setup.sh YOUR-USERNAME/hourshelf
 set -euo pipefail
-[[ "${1:-}" == */* ]] || { echo "Usage: bash setup.sh YOUR-USERNAME/dayline" >&2; exit 1; }
+[[ "${1:-}" == */* ]] || { echo "Usage: bash setup.sh YOUR-USERNAME/hourshelf" >&2; exit 1; }
 cd "$(dirname "$0")"
 
-apt-get update -qq
-apt-get install -y -qq curl ca-certificates
-echo "$1" > /etc/dayline-repo
-install -m 755 dayline-deploy.sh /usr/local/sbin/dayline-deploy
+if ! command -v curl >/dev/null; then
+  apt-get update -qq
+  apt-get install -y -qq curl ca-certificates
+fi
+echo "$1" > /etc/hourshelf-repo
+install -m 755 hourshelf-deploy.sh /usr/local/sbin/hourshelf-deploy
 
-cat > /etc/systemd/system/dayline-deploy.service <<'UNIT'
+cat > /etc/systemd/system/hourshelf-deploy.service <<'UNIT'
 [Unit]
-Description=Install the newest Dayline release
+Description=Install the newest Hourshelf release
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/sbin/dayline-deploy
+ExecStart=/usr/local/sbin/hourshelf-deploy
 UNIT
 
-cat > /etc/systemd/system/dayline-deploy.timer <<'UNIT'
+cat > /etc/systemd/system/hourshelf-deploy.timer <<'UNIT'
 [Unit]
-Description=Check for a new Dayline release every 5 minutes
+Description=Check for a new Hourshelf release every 5 minutes
 
 [Timer]
 OnBootSec=2min
@@ -33,6 +35,6 @@ WantedBy=timers.target
 UNIT
 
 systemctl daemon-reload
-systemctl enable --now dayline-deploy.timer
-systemctl start dayline-deploy.service
+systemctl enable --now hourshelf-deploy.timer
+systemctl start hourshelf-deploy.service
 echo "Automatic deploys are on."
