@@ -1,0 +1,11 @@
+name: Idea
+description: Suggest something Hourshelf could do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to be able to do?
+      description: The situation you'd use it in helps more than how it should look.
+    validations:
+      required: true

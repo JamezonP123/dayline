@@ -1,98 +1,119 @@
-# Dayline
+# Hourshelf
 
-Counts the hours you put into things, the way Steam counts hours per game, except you log them yourself. It is a single Python program with a SQLite database: no packages to install, no outside services, no internet needed once it's running. It is made for one person.
+[![CI](https://github.com/JamezonP123/hourshelf/actions/workflows/ci.yml/badge.svg)](https://github.com/JamezonP123/hourshelf/actions/workflows/ci.yml)
 
-## Install on Proxmox
+**A shelf for your hours: see how many you've put into the things you care about.** Steam counts your hours in every game. Hourshelf does the same for learning a language, practicing guitar, going to the gym, or anything else you want to get better at. You log the time, and it keeps count on your own server.
 
-1. Copy the archive to your Proxmox host. From your computer:
+![The main page, with a tile and running total for each activity, and a calendar of the past year](docs/images/main.png)
 
-   ```
-   scp dayline.tar.gz root@YOUR-PROXMOX-IP:/root/
-   ```
+- **Yours:** everything stays on your server. No account, no tracking, and no internet needed once it's installed.
+- **Small:** one Python program and one database file, with no other packages to install or update.
+- **For one person:** there's a single password, and you can turn it off at home.
 
-2. Open the host's shell (in the web interface: your node, then Shell) and run:
+## What it does
 
-   ```
-   cd /root && tar -xzf dayline.tar.gz && cd dayline && bash proxmox-install.sh
-   ```
+- **Counts hours** for each activity, starting from what you've already put in. Log time with one click, or run a timer.
+- **Splits them up**, such as reading, listening and flashcards inside Learning Japanese.
+- **Tracks goals:** a total, a weekly amount, or both. It works out when you'll get there at your current pace.
+- **Marks milestones** at 10, 25, 50, 100 hours and beyond, with the date you reached each one.
+- **Looks back** with a calendar of the year, a summary each week, and a year in review you can save as a picture.
+- **Lets you leave:** download everything as a CSV file or a full backup.
 
-   It asks a few questions, and pressing Enter accepts each default. It then creates a small unprivileged Debian 12 container (1 core, 512 MB of memory, 4 GB of disk) that starts with the host.
+It works on phones, and has a light and a dark look.
 
-3. Open the address it prints and create your password. Do this right away: until a password exists, anyone on your network can create it.
+| An activity | A week | A year, as a picture |
+|---|---|---|
+| ![An activity's page, with its forecast, weekly hours and sub-categories](docs/images/activity.png) | ![A weekly summary, with goals and hours for each day](docs/images/week.png) | ![A year in review picture](docs/images/year.png) |
 
-If the container uses DHCP, reserve its address in your router so the link keeps working.
+## Install
 
-## Other ways to run it
+Whichever way you choose, **open the address right away and create your password.** Until you do, anyone on your network could create it.
 
-- **An existing Debian or Ubuntu container or VM:** unpack the archive there and run `bash install.sh` as root. Choose another port with `DAYLINE_PORT=9000 bash install.sh`.
-- **Docker:** run `docker compose up -d --build` in this folder.
-- **Just to try it:** run `python3 app/server.py`, then open http://localhost:8080.
+### Proxmox
 
-## Using it
+In your node's **Shell**:
 
-- **Activities:** add anything you want to count hours for. If you've already put time in, enter those hours and the count starts from there.
-- **Sub-categories:** split an activity into parts, such as reading and listening inside Learning Japanese. They're optional, and you add them from Edit activity.
-- **Log time:** press Log on an activity, then enter how long you spent and which day. The activity's own page has one-click buttons for 15 minutes up to 2 hours.
-- **Goals:** each activity can have a total goal (100 hours), a weekly goal (3 hours a week), both or neither. With a total goal, the activity's page shows when you'll reach it at your current pace, and you can add a date to finish by. Without one, the bar fills toward the next round number.
-- **Milestones:** each activity marks 10, 25, 50, 100 hours and beyond, plus your own goal, with the date you reached each one.
-- **Calendar:** a year of days, for everything together and for each activity. The square in each day grows with the time you spent. Select a day to see its sessions.
-- **Weekly summary:** each week's total, weekly goals, milestones, days and activities, compared with the week before. The main page tells you when a new one is ready.
-- **Year in review:** the year's total, top activities, months, biggest week, longest streak and milestones, with a picture you can save. You choose which activities appear in it.
-- **Timer:** if you'd rather not add it up yourself, start a timer from the activity's page. It keeps running with the browser closed.
-- **Keyboard:** `N` logs time.
-- **On your phone:** open the same address and add it to your home screen.
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/JamezonP123/hourshelf/main/get.sh)"
+```
 
-## Open without a password
+It asks a few questions, and Enter accepts each default. Then it makes a small unprivileged Debian 12 container (1 core, 512 MB of memory, 4 GB of disk), installs Hourshelf in it and prints the address.
 
-In Settings, under Signing in, you can stop Dayline asking for its password. Anyone on your home network can then see, change or delete everything, so only do this on a network you trust. The password is still needed for visits through a proxy or a public address, and to turn this setting back.
+### Debian or Ubuntu
 
-A backup downloaded without signing in leaves the password out. If you restore one, Dayline asks you to create a new password.
+The same command, as root. It installs Hourshelf as a service on port 8080. For another port, put `HOURSHELF_PORT=9000` in front.
+
+### Docker
+
+```bash
+git clone https://github.com/JamezonP123/hourshelf.git
+cd hourshelf
+docker compose up -d --build
+```
+
+Then open http://localhost:8080, or your server's address on the same port.
+
+### Just to try it
+
+With Python 3.9 or newer, clone the repo and run `python3 app/server.py`.
+
+It's sensible to read a script from the internet before running it as root. [`get.sh`](get.sh) is short: it downloads the newest release, checks that it arrived intact, and starts [`proxmox-install.sh`](proxmox-install.sh) or [`install.sh`](install.sh).
 
 ## Update
 
-Unpack the new version on the Proxmox host and run this with your container's number:
+Your data is kept each time.
 
+- **Proxmox:** in the node's Shell, with your container's number:
+  ```bash
+  bash -c "$(curl -fsSL https://raw.githubusercontent.com/JamezonP123/hourshelf/main/get.sh)" -- update 105
+  ```
+- **Debian or Ubuntu:** run the install command again.
+- **Docker:** `git pull`, then `docker compose up -d --build`.
+
+Hourshelf can also [update itself](docs/guide.md#automatic-updates), and go back to the old version if a new one doesn't start.
+
+## Keeping it safe
+
+Hourshelf is made for a home network and uses plain HTTP, so **don't open its port to the internet.** To reach it from elsewhere, use a VPN such as Tailscale or WireGuard, or an HTTPS reverse proxy. The [guide](docs/guide.md) covers that, along with backups, restoring and a forgotten password.
+
+## Built with AI
+
+Most of Hourshelf was written by Claude, Anthropic's AI model: the code, the tests, the documentation and this page. I chose what it should do, set up the server and the release process, try each version on my own server, and decide what gets merged.
+
+You should know that before you run it. To keep it dependable, every change has to pass automated tests before it can be merged, and each release is tested again before it's published. If you find a mistake, please [open an issue](https://github.com/JamezonP123/hourshelf/issues).
+
+## How changes reach a server
+
+I also use Hourshelf to learn CI/CD, so the whole path from a change to a running server is automatic:
+
+```mermaid
+flowchart LR
+  A[Pull request] --> B{Tests pass?}
+  B -- no --> A
+  B -- yes --> C[Merge]
+  C --> D[Release is tested<br>and published]
+  D --> E[Server installs it]
+  E --> F{Does it start?}
+  F -- yes --> G[Running]
+  F -- no --> H[Old version and<br>data are put back]
 ```
-bash proxmox-install.sh update 105
-```
 
-Your data is kept.
+[GitHub Actions](.github/workflows) runs the tests, installs Hourshelf from scratch on Linux and in Docker, and publishes a release when the version number changes. The Proxmox installer is tested against stand-ins for Proxmox's commands. My server [checks for new releases](deploy/hourshelf-deploy.sh) and pulls them in, so nothing at home has to be open to the internet.
 
-## Back up and restore
+## Working on it
 
-Proxmox backups of the container include everything. You can also download the database from Settings.
+There's nothing to build. Run `python3 app/server.py`, change something and refresh the page.
 
-To restore a downloaded file, copy it to the Proxmox host and run these there, with your container's number and file name:
-
-```
-pct exec 105 -- systemctl stop dayline
-pct exec 105 -- sh -c 'rm -f /var/lib/dayline/dayline.db*'
-pct push 105 dayline-backup.db /var/lib/dayline/dayline.db
-pct exec 105 -- chown dayline:dayline /var/lib/dayline/dayline.db
-pct exec 105 -- systemctl start dayline
-```
-
-This replaces all current data, and the password goes back to the one in use when the backup was made.
-
-## Forgot your password
-
-On the Proxmox host: `pct enter 105`, then `dayline-reset-password`.
-
-## Using it away from home
-
-Dayline speaks plain HTTP, which is fine on a home network. Don't forward its port to the internet. Use a VPN such as WireGuard or Tailscale, or put it behind a reverse proxy with HTTPS (Caddy, Nginx Proxy Manager, Traefik). The proxy must send `X-Forwarded-Proto: https`, which those do by default or with one setting, so that the sign-in cookie is marked secure.
-
-## Where things are, inside the container
-
-| What | Where |
+| Where | What |
 |---|---|
-| Program | `/opt/dayline` |
-| Data | `/var/lib/dayline/dayline.db` |
-| Port setting | `/etc/default/dayline` |
-| Log | `journalctl -u dayline` |
+| `app/server.py` | The server and its API: Python's standard library and SQLite |
+| `app/static/` | The pages, in plain JavaScript and CSS. Calculations are in their own files so they can be tested |
+| `tests/` | `python3 -m unittest discover -s tests` and `node --test tests/*.test.js` |
 
-The bundled fonts, Familjen Grotesk and Instrument Sans, are under the SIL Open Font License. Their license files are in `app/static/fonts`.
+Ideas and pull requests are welcome. For anything big, please open an issue first.
 
-## Automatic updates from your own GitHub repo
+## License
 
-`deploy/setup.sh` makes the container install each new release of your GitHub repo by itself, and go back to the old version if the new one fails. Run it once inside the container: `bash deploy/setup.sh YOUR-USERNAME/dayline`. The repo must be public.
+[MIT](LICENSE). You can use, change and share it, as long as the license stays with it. The bundled fonts, Familjen Grotesk and Instrument Sans, have their own license, the SIL Open Font License, in [`app/static/fonts`](app/static/fonts).
+
+Hourshelf isn't affiliated with Valve, Steam or Anthropic. It was called Dayline up to version 2.7.0.

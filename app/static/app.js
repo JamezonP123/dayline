@@ -70,7 +70,7 @@ async function api(method, path, body) {
     });
   } catch {
     setOffline(true);
-    throw new Failure("Can't reach the Dayline server. Check that it's running, then try again.");
+    throw new Failure("Can't reach the Hourshelf server. Check that it's running, then try again.");
   }
   setOffline(false);
   const data = await res.json().catch(() => ({}));
@@ -146,12 +146,12 @@ function applyTheme() {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
 
 /* ---------- views ---------- */
-const brand = '<img src="/icon.svg" alt="">Dayline';
+const brand = '<img src="/icon.svg" alt="">Hourshelf';
 function render() {
   if (!$("#view")) $("#app").innerHTML = `<div class="wrap"><header><a class="brand" href="#">${brand}</a>
       <nav aria-label="Main"><a href="#" data-page="home">Activities</a><a href="#settings" data-page="settings">Settings</a></nav>
       <button class="btn primary logbtn" data-act="log" title="Log time: press N">${svg("plus")}Log time</button></header>
-      <div id="offline" class="offline" role="alert" ${S.offline ? "" : "hidden"}>Dayline can't reach the server. It will reconnect by itself.</div>
+      <div id="offline" class="offline" role="alert" ${S.offline ? "" : "hidden"}>Hourshelf can't reach the server. It will reconnect by itself.</div>
       <div id="timer"></div><main id="view"></main></div>`;
   document.querySelectorAll("nav a").forEach((a) =>
     (a.dataset.page === "settings") === (page() === "settings") ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
@@ -286,14 +286,14 @@ function split(a) {
   return `<section class="panel log" style="--c:${color(a.id)}"><h2>Sub-categories</h2>
     <ul class="split">${rows.map((r) => `<li><button data-act="only" data-id="${r.id ?? "other"}" data-key="o${r.id}" aria-pressed="${S.only === r.id}" title="Show these sessions">
       <span>${esc(r.name)}</span><span class="bar"><i style="width:${(r.seconds / most) * 100}%"></i></span><b class="num">${dur(r.seconds)}</b><span class="soft num">${Math.round((r.seconds / sum) * 100)}%</span></button></li>`).join("")}</ul>
-    ${a.base_hours ? `<p class="hint">This leaves out the ${num(a.base_hours)} hours from before Dayline.</p>` : ""}</section>`;
+    ${a.base_hours ? `<p class="hint">This leaves out the ${num(a.base_hours)} hours from before Hourshelf.</p>` : ""}</section>`;
 }
 
 function medals(a) {
   const have = a.base_hours * 3600 + a.logged;
   return `<ul class="medals" style="--c:${color(a.id)}">${milestones(S.entries, a.base_hours, a.target_hours).map((m) =>
     `<li class="${m.reached ? "got" : ""}"><b class="num">${num(m.hours)}</b><span>${m.goal ? "hours, your goal" : "hours"}</span>
-      <span class="at">${!m.reached ? `${hours(m.hours * 3600 - have)} to go` : m.at === null ? "Before Dayline" : `Reached ${when(m.at).replace(/^(Today|Yesterday)$/, (x) => x.toLowerCase())}`}</span></li>`).join("")}</ul>`;
+      <span class="at">${!m.reached ? `${hours(m.hours * 3600 - have)} to go` : m.at === null ? "Before Hourshelf" : `Reached ${when(m.at).replace(/^(Today|Yesterday)$/, (x) => x.toLowerCase())}`}</span></li>`).join("")}</ul>`;
 }
 
 const change = (now, before) => {
@@ -412,15 +412,15 @@ function settingsView() {
     <div class="chips"><a class="btn" href="/api/backup" download>Download backup</a><button class="btn" data-act="csv">Download CSV</button></div></section>
   <section class="panel"><h2>Signing in</h2><form class="settings" id="access">
     <p class="soft wide" style="max-width:62ch">${S.noPassword
-      ? "Dayline opens without a password on your home network. Anyone on that network can see, change or delete everything."
-      : "Dayline asks for your password. You can turn that off, so the address opens straight to your activities. Anyone on your home network could then see, change or delete everything."}</p>
+      ? "Hourshelf opens without a password on your home network. Anyone on that network can see, change or delete everything."
+      : "Hourshelf asks for your password. You can turn that off, so the address opens straight to your activities. Anyone on your home network could then see, change or delete everything."}</p>
     <label class="f">Current password<input name="current" type="password" autocomplete="current-password" required></label>
     <button class="btn wide">${S.noPassword ? "Ask for the password again" : "Open without a password"}</button></form></section>
   <section class="panel"><h2>Change password</h2><form class="settings" id="pass">
     <label class="f">Current password<input name="current" type="password" autocomplete="current-password" required></label>
     <label class="f">New password<input name="password" type="password" minlength="8" autocomplete="new-password" required><span class="hint">At least 8 characters</span></label>
     <button class="btn wide">Change password</button></form></section>
-  <section class="panel sect"><p class="soft">Dayline ${esc(S.version)}</p>${S.noPassword ? "" : '<button class="btn" data-act="logout">Sign out</button>'}</section>`;
+  <section class="panel sect"><p class="soft">Hourshelf ${esc(S.version)}. Free and open source, on <a href="https://github.com/JamezonP123/hourshelf" target="_blank" rel="noreferrer">GitHub</a>.</p>${S.noPassword ? "" : '<button class="btn" data-act="logout">Sign out</button>'}</section>`;
 }
 async function downloadCsv() {
   const { entries } = await api("GET", "entries");
@@ -429,7 +429,7 @@ async function downloadCsv() {
   const rows = [["Date", "Activity", "Sub-category", "Hours", "Note"], ...entries.map((e) => [iso(new Date(e.start * 1000)), activity(e.activity_id)?.name ?? "", partName(e) ?? "", +((e.end - e.start) / 3600).toFixed(4), e.note])];
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" }));
-  link.download = `dayline-${iso(today())}.csv`;
+  link.download = `hourshelf-${iso(today())}.csv`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 5000);
 }
@@ -528,7 +528,7 @@ function activityDialog(a) {
     <fieldset><legend>Color</legend><div class="swatches">${names.map((n, i) => `<label title="${n}"><input type="radio" name="color" value="${i + 1}" aria-label="${n}" ${i + 1 === c ? "checked" : ""}><span style="--c:var(--c${i + 1})"></span></label>`).join("")}</div></fieldset>
     <div class="pair">${box("target_hours", "Total hours goal", "Optional, such as 100", 1000000)}
       <label class="f">Finish by<input name="target_date" type="date" value="${esc(a?.target_date)}"><span class="hint">Optional, for a total goal</span></label></div>
-    <div class="pair">${box("weekly_hours", "Weekly hours goal", "Optional, such as 3", 168)}${box("base_hours", "Hours already put in", "Optional, before Dayline", 1000000)}</div>
+    <div class="pair">${box("weekly_hours", "Weekly hours goal", "Optional, such as 3", 168)}${box("base_hours", "Hours already put in", "Optional, before Hourshelf", 1000000)}</div>
     <fieldset><legend>Sub-categories</legend><div class="parts"></div>
       <button type="button" class="link" data-x="add">Add a sub-category</button><p class="hint">Optional, such as reading or listening.${a?.parts.length ? " Sessions in one you remove move to Other." : ""}</p></fieldset>
     ${a ? `<label class="check"><input type="checkbox" name="archived" ${a.archived ? "checked" : ""}>Archive: keep the hours, but take it off the main page</label>` : ""}
@@ -578,7 +578,7 @@ const actions = {
   seen: () => { markSeen(); render(); },
   savePicture: () => $("#picture").toBlob((blob) => {
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob); link.download = `dayline-${shownYear()}.png`; link.click();
+    link.href = URL.createObjectURL(blob); link.download = `hourshelf-${shownYear()}.png`; link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 5000);
   }),
   part: (d) => { S.part = +d.id || null; render(); },
@@ -599,7 +599,7 @@ $("#app").addEventListener("submit", (e) => {
   if (f.id === "access") act(async () => {
     const ask = !!S.noPassword;
     await api("POST", "access", { ask_password: ask, current: f.current.value });
-    await load(); toast(ask ? "Dayline asks for the password again" : "Dayline now opens without a password");
+    await load(); toast(ask ? "Hourshelf asks for the password again" : "Hourshelf now opens without a password");
   });
   if (f.id === "pass") act(async () => { await api("POST", "password", Object.fromEntries(new FormData(f))); f.reset(); toast("Password changed. Other devices are signed out."); });
 });
@@ -648,7 +648,7 @@ function tick() {
   if (!$("#view")) return;
   const r = S.running, t = r && stopwatch(live());
   if (r && $("#elapsed").textContent !== t) $("#elapsed").textContent = t;
-  document.title = r ? `${t} ${activity(r.activity_id)?.name ?? ""}` : "Dayline";
+  document.title = r ? `${t} ${activity(r.activity_id)?.name ?? ""}` : "Hourshelf";
   if (r) document.querySelectorAll(`[data-total="${r.activity_id}"]`).forEach((el) => { const a = activity(r.activity_id), [n, u] = hoursParts(total(a)); el.textContent = n; el.nextElementSibling.textContent = u; });
   const d = iso(today());
   if (seenDay && d !== seenDay && !dlg.open) { seenDay = d; act(load); }
@@ -669,11 +669,11 @@ async function boot() {
   applyTheme();
   let s;
   try { s = await api("GET", "status"); }
-  catch (e) { $("#app").innerHTML = `<div class="gate"><form><div class="brand">${brand}</div><h1>Can't reach the server</h1><p class="soft" style="margin:8px 0 18px">Check that the Dayline container is running.</p><button class="btn primary">Try again</button></form></div>`; $("form").onsubmit = (ev) => { ev.preventDefault(); ev.stopPropagation(); boot(); }; return; }
+  catch (e) { $("#app").innerHTML = `<div class="gate"><form><div class="brand">${brand}</div><h1>Can't reach the server</h1><p class="soft" style="margin:8px 0 18px">Check that the Hourshelf container is running.</p><button class="btn primary">Try again</button></form></div>`; $("form").onsubmit = (ev) => { ev.preventDefault(); ev.stopPropagation(); boot(); }; return; }
   if (s.authed) return act(load);
   $("#app").innerHTML = `<div class="gate"><form class="stack" id="gate"><div class="brand">${brand}</div>
     ${s.setup ? '<h1 class="sr">Sign in</h1>' : '<div><h1>Create your password</h1><p class="soft" style="margin-top:6px">This protects your hours. You\'ll use it on every device.</p></div>'}
-    <input type="text" name="username" value="dayline" autocomplete="username" hidden>
+    <input type="text" name="username" value="hourshelf" autocomplete="username" hidden>
     <label class="f">Password<input name="password" type="password" required ${s.setup ? "" : 'minlength="8"'} autocomplete="${s.setup ? "current" : "new"}-password" autofocus>${s.setup ? "" : '<span class="hint">At least 8 characters</span>'}</label>
     <p class="error" role="alert"></p><button class="btn primary">${s.setup ? "Sign in" : "Create password"}</button></form></div>`;
   $("#gate input[type=password]").focus();

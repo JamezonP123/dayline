@@ -11,14 +11,14 @@ import urllib.request
 URL = "http://127.0.0.1:8099"
 
 
-class DaylineTest(unittest.TestCase):
+class HourshelfTest(unittest.TestCase):
     def setUp(self):
         """Start a real server with an empty database before each test."""
         self.folder = tempfile.TemporaryDirectory()
         self.cookie = ""
         self.server = subprocess.Popen(
             [sys.executable, "app/server.py"],
-            env={**os.environ, "DAYLINE_DATA": self.folder.name, "DAYLINE_PORT": "8099"},
+            env={**os.environ, "HOURSHELF_DATA": self.folder.name, "HOURSHELF_PORT": "8099"},
             stdout=subprocess.DEVNULL,
         )
         for _ in range(50):
@@ -135,7 +135,7 @@ class DaylineTest(unittest.TestCase):
         return status
 
     def visit_signed_out(self, headers=None):
-        """Open Dayline as someone who hasn't signed in."""
+        """Open Hourshelf as someone who hasn't signed in."""
         cookie, self.cookie = self.cookie, ""
         status, _ = self.call("GET", "/api/state?week=0&fortnight=0", headers=headers)
         self.cookie = cookie
@@ -158,7 +158,7 @@ class DaylineTest(unittest.TestCase):
         self.sign_in()
         self.set_ask_password(False)
         self.assertEqual(self.visit_signed_out({"Host": "192.168.0.50:8080"}), 200)
-        self.assertEqual(self.visit_signed_out({"Host": "dayline.example.com"}), 401)
+        self.assertEqual(self.visit_signed_out({"Host": "hourshelf.example.com"}), 401)
         self.assertEqual(self.visit_signed_out({"Host": "8.8.8.8"}), 401)
         self.assertEqual(self.visit_signed_out({"X-Forwarded-For": "8.8.8.8"}), 401)
 

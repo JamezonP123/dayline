@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Run on the Proxmox host, as root, from the unpacked dayline folder.
+# Run on the Proxmox host, as root, from the unpacked hourshelf folder.
 #
-#   bash proxmox-install.sh              create a container and install Dayline in it
-#   bash proxmox-install.sh update 105   update Dayline in container 105
+#   bash proxmox-install.sh              create a container and install Hourshelf in it
+#   bash proxmox-install.sh update 105   update Hourshelf in container 105
 #
 # Every question has a default. To skip them all, set YES=1. To change a value without being
 # asked, set CTID, NAME, STORAGE, BRIDGE, IP (dhcp or 192.168.1.50/24), GATEWAY or PORT.
@@ -28,17 +28,17 @@ ask() { # ask VARIABLE "question" "default"
 
 deploy() { # copy the app into container $1 and run its installer, on port $2 if given
   local tar; tar="$(mktemp)"
-  tar -cf "$tar" app install.sh
-  pct exec "$1" -- sh -c 'rm -rf /root/dayline-setup && mkdir -p /root/dayline-setup'
-  pct push "$1" "$tar" /root/dayline-setup/dayline.tar
+  tar -cf "$tar" app deploy install.sh
+  pct exec "$1" -- sh -c 'rm -rf /root/hourshelf-setup && mkdir -p /root/hourshelf-setup'
+  pct push "$1" "$tar" /root/hourshelf-setup/hourshelf.tar
   rm -f "$tar"
-  pct exec "$1" -- sh -c "cd /root/dayline-setup && tar -xf dayline.tar --no-same-owner && DAYLINE_PORT='$2' bash install.sh && rm -rf /root/dayline-setup"
+  pct exec "$1" -- sh -c "cd /root/hourshelf-setup && tar -xf hourshelf.tar --no-same-owner && HOURSHELF_PORT='$2' bash install.sh && rm -rf /root/hourshelf-setup"
 }
 
 if [ "${1:-}" = update ]; then
   [[ "${2:-}" =~ ^[0-9]+$ ]] || die "give the container number, for example: bash proxmox-install.sh update 105"
   grep -q running <<<"$(pct status "$2")" || die "container $2 isn't running. Start it with: pct start $2"
-  pct exec "$2" -- test -d /var/lib/dayline || die "container $2 doesn't have Dayline in it."
+  pct exec "$2" -- sh -c 'test -d /var/lib/hourshelf || test -d /var/lib/dayline' || die "container $2 doesn't have Hourshelf in it."
   deploy "$2" ""
   exit 0
 fi
@@ -55,7 +55,7 @@ template_store="$(head -n1 <<<"$templates")"
 grep -qx local <<<"$templates" && template_store=local
 
 ask CTID "Container number" "$(pvesh get /cluster/nextid | tr -d '"')"
-ask NAME "Container name" dayline
+ask NAME "Container name" hourshelf
 ask STORAGE "Storage for its disk ($(tr '\n' ' ' <<<"$disks" | sed 's/ $//'))" "$default_disk"
 ask BRIDGE "Network bridge" vmbr0
 ask IP "IP address: dhcp, or a fixed one such as 192.168.1.50/24" dhcp
@@ -86,7 +86,7 @@ echo "Creating container $CTID..."
 pct create "$CTID" "$template_store:vztmpl/$template" \
   --hostname "$NAME" --unprivileged 1 --features nesting=1 \
   --cores 1 --memory 512 --swap 256 --rootfs "$STORAGE:4" \
-  --net0 "$net" --onboot 1 --description "Dayline hour log"
+  --net0 "$net" --onboot 1 --description "Hourshelf hour log"
 trap 'echo "Setup stopped before it finished. To remove the container and start over: pct stop $CTID; pct destroy $CTID" >&2' ERR
 pct start "$CTID"
 

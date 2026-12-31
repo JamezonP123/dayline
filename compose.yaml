@@ -1,8 +1,8 @@
 services:
-  dayline:
+  hourshelf:
     build: .
     ports: ["8080:8080"]
-    volumes: ["dayline-data:/data"]
+    volumes: ["hourshelf-data:/data"]
     restart: unless-stopped
 volumes:
-  dayline-data:
+  hourshelf-data:
