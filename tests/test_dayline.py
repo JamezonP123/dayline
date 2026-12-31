@@ -97,6 +97,31 @@ class DaylineTest(unittest.TestCase):
         status, _ = self.call("PATCH", f"/api/activities/{guitar['id']}", {"target_date": None})
         self.assertEqual(status, 200)
 
+    def test_sub_categories(self):
+        self.sign_in()
+        _, japanese = self.call("POST", "/api/activities", {"name": "Japanese", "parts": [{"name": "Reading"}, {"name": "Listening"}]})
+        _, guitar = self.call("POST", "/api/activities", {"name": "Guitar"})
+        state = lambda: {a["name"]: a for a in self.call("GET", "/api/state?week=0&fortnight=0")[1]["activities"]}
+        reading, listening = state()["Japanese"]["parts"]
+        session = {"activity_id": japanese["id"], "part_id": reading["id"], "start": 1000, "end": 2800}
+        status, reply = self.call("POST", "/api/entries", session)
+        self.assertEqual((status, reply["entry"]["part_id"]), (200, reading["id"]))
+        # One activity can't use another's sub-category, and moving a session clears it.
+        self.assertEqual(self.call("POST", "/api/entries", {**session, "activity_id": guitar["id"]})[0], 400)
+        entry = f"/api/entries/{reply['entry']['id']}"
+        self.assertIsNone(self.call("PATCH", entry, {"activity_id": guitar["id"]})[1]["entry"]["part_id"])
+        self.call("PATCH", entry, {"activity_id": japanese["id"], "part_id": reading["id"]})
+        # Two with the same name are refused, and nothing changes.
+        path = f"/api/activities/{japanese['id']}"
+        self.assertEqual(self.call("PATCH", path, {"parts": [{"name": "Kanji"}, {"name": "kanji"}]})[0], 400)
+        self.assertEqual(len(state()["Japanese"]["parts"]), 2)
+        # Removing one keeps the time that was logged in it.
+        self.assertEqual(self.call("PATCH", path, {"parts": [{"id": listening["id"], "name": "Podcasts"}]})[0], 200)
+        self.assertEqual([p["name"] for p in state()["Japanese"]["parts"]], ["Podcasts"])
+        self.assertEqual(state()["Japanese"]["logged"], 1800)
+        self.assertIsNone(self.call("GET", "/api/entries")[1]["entries"][0]["part_id"])
+        self.assertEqual(self.call("DELETE", path, {"sessions": 1})[0], 200)
+
     def set_ask_password(self, ask, password="test password"):
         status, _ = self.call("POST", "/api/access", {"ask_password": ask, "current": password})
         return status

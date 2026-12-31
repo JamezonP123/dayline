@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-VERSION = "2.4.0"
+VERSION = "2.5.0"
 STATIC = Path(__file__).resolve().parent / "static"
 DATA = Path(os.environ.get("DAYLINE_DATA", "data")).resolve()
 DB_PATH = DATA / "dayline.db"
@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS entries (
   id INTEGER PRIMARY KEY, description TEXT NOT NULL DEFAULT '',
   project_id INTEGER REFERENCES projects(id), start INTEGER NOT NULL, end INTEGER);
 CREATE INDEX IF NOT EXISTS entries_start ON entries(start);
+CREATE TABLE IF NOT EXISTS parts (
+  id INTEGER PRIMARY KEY, activity_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL);
 """
 
 
@@ -90,6 +93,8 @@ def init_db():
             con.execute(f"ALTER TABLE projects ADD COLUMN {column} REAL")
     if "target_date" not in have:
         con.execute("ALTER TABLE projects ADD COLUMN target_date TEXT")
+    if "part_id" not in {row[1] for row in con.execute("PRAGMA table_info(entries)")}:
+        con.execute("ALTER TABLE entries ADD COLUMN part_id INTEGER REFERENCES parts(id) ON DELETE SET NULL")
     con.commit()
     con.close()
 
@@ -213,7 +218,18 @@ def activity_ref(db, body):
     return pid
 
 
-ENTRY = "id, description AS note, project_id AS activity_id, start, end"
+def part_ref(db, body, activity_id):
+    """A sub-category is optional, but it has to belong to the session's activity."""
+    part = body.get("part_id")
+    if part is None:
+        return None
+    number(part, "Sub-category", 1, 2**53)
+    if not db.execute("SELECT 1 FROM parts WHERE id=? AND activity_id=?", (part, activity_id)).fetchone():
+        raise ApiError(400, "That sub-category no longer exists.")
+    return part
+
+
+ENTRY = "id, description AS note, project_id AS activity_id, part_id, start, end"
 
 
 def entry_row(db, item_id):
@@ -262,9 +278,12 @@ def api_state(db, req):
         FROM projects p LEFT JOIN entries e ON e.project_id=p.id AND e.end IS NOT NULL
         GROUP BY p.id ORDER BY p.name COLLATE NOCASE""", span)
     recent = db.execute(f"SELECT {ENTRY} FROM entries WHERE end IS NOT NULL ORDER BY start DESC, id DESC LIMIT 12")
+    parts = {}
+    for row in db.execute("SELECT id, activity_id, name FROM parts ORDER BY id"):
+        parts.setdefault(row["activity_id"], []).append({"id": row["id"], "name": row["name"]})
     return {"now": time.time(), "version": VERSION, "open": is_open(db),
             "settings": get_settings(db), "running": running(db),
-            "activities": [dict(r) for r in activities], "recent": [dict(r) for r in recent]}
+            "activities": [{**dict(r), "parts": parts.get(r["id"], [])} for r in activities], "recent": [dict(r) for r in recent]}
 
 
 def api_entries(db, req):
@@ -279,9 +298,10 @@ def api_entries(db, req):
 
 def api_timer_start(db, req):
     pid = activity_ref(db, req.body)
+    part = part_ref(db, req.body, pid)
     now = int(time.time())
     stop_running(db, now)
-    db.execute("INSERT INTO entries(project_id,start) VALUES(?,?)", (pid, now))
+    db.execute("INSERT INTO entries(project_id,part_id,start) VALUES(?,?,?)", (pid, part, now))
     return {"running": running(db)}
 
 
@@ -303,8 +323,9 @@ def entry_times(start, end):
 def api_entry_create(db, req):
     start, end = req.body.get("start"), req.body.get("end")
     entry_times(start, end)
-    cur = db.execute("INSERT INTO entries(description,project_id,start,end) VALUES(?,?,?,?)",
-                     (text(req.body, "note", 1000), activity_ref(db, req.body), start, end))
+    pid = activity_ref(db, req.body)
+    cur = db.execute("INSERT INTO entries(description,project_id,part_id,start,end) VALUES(?,?,?,?,?)",
+                     (text(req.body, "note", 1000), pid, part_ref(db, req.body, pid), start, end))
     return {"entry": entry_row(db, cur.lastrowid)}
 
 
@@ -315,12 +336,17 @@ def api_entry_update(db, req, item_id):
     if "note" in req.body:
         item["note"] = text(req.body, "note", 1000)
     if "activity_id" in req.body:
-        item["activity_id"] = activity_ref(db, req.body)
+        activity = activity_ref(db, req.body)
+        if activity != item["activity_id"]:
+            item["activity_id"], item["part_id"] = activity, None
+    if "part_id" in req.body:
+        item["part_id"] = part_ref(db, req.body, item["activity_id"])
     if "start" in req.body or "end" in req.body:
         item["start"] = req.body.get("start", item["start"])
         item["end"] = req.body.get("end", item["end"])
         entry_times(item["start"], item["end"])
-    db.execute("UPDATE entries SET description=:note,project_id=:activity_id,start=:start,end=:end WHERE id=:id", item)
+    db.execute("UPDATE entries SET description=:note,project_id=:activity_id,part_id=:part_id,"
+               "start=:start,end=:end WHERE id=:id", item)
     return {"entry": item}
 
 
@@ -356,18 +382,49 @@ def activity_fields(body, item):
     return item
 
 
+def save_parts(db, body, activity_id):
+    """Makes the sub-categories match the list sent. Sessions in a removed one keep their time."""
+    if "parts" not in body:
+        return
+    wanted, names = body["parts"], set()
+    if not isinstance(wanted, list) or len(wanted) > 30 or not all(isinstance(p, dict) for p in wanted):
+        raise ApiError(400, "An activity can have up to 30 sub-categories.")
+    have = {row["id"] for row in db.execute("SELECT id FROM parts WHERE activity_id=?", (activity_id,))}
+    keep = []
+    for part in wanted:
+        name = text(part, "name", 60)
+        if not name:
+            raise ApiError(400, "Give each sub-category a name.")
+        if name.casefold() in names:
+            raise ApiError(400, f"There are two sub-categories called {name}.")
+        names.add(name.casefold())
+        if part.get("id") is not None and part["id"] not in have:
+            raise ApiError(400, "One of these sub-categories was removed on another device. Close this and try again.")
+        keep.append((part.get("id"), name))
+    for part_id in have - {part_id for part_id, _ in keep}:
+        db.execute("DELETE FROM parts WHERE id=?", (part_id,))
+    for part_id, name in keep:
+        if part_id is None:
+            db.execute("INSERT INTO parts(activity_id,name) VALUES(?,?)", (activity_id, name))
+        else:
+            db.execute("UPDATE parts SET name=? WHERE id=?", (name, part_id))
+
+
 def api_activity_create(db, req):
     item = activity_fields(req.body, {"color": 1, "target_hours": None, "target_date": None, "weekly_hours": None,
                                       "base_hours": None, "archived": 0})
     cur = db.execute("INSERT INTO projects(name,color,target_hours,target_date,weekly_hours,base_hours,archived)"
                      " VALUES(:name,:color,:target_hours,:target_date,:weekly_hours,:base_hours,:archived)", item)
-    return {"id": cur.lastrowid}
+    activity_id = cur.lastrowid
+    save_parts(db, req.body, activity_id)
+    return {"id": activity_id}
 
 
 def api_activity_update(db, req, item_id):
     item = activity_fields(req.body, find_activity(db, item_id))
     db.execute("UPDATE projects SET name=:name,color=:color,target_hours=:target_hours,target_date=:target_date,"
                "weekly_hours=:weekly_hours,base_hours=:base_hours,archived=:archived WHERE id=:id", item)
+    save_parts(db, req.body, item_id)
     return {"id": item_id}
 
 
