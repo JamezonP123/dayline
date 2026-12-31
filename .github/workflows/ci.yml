@@ -30,6 +30,6 @@ jobs:
       - name: Check the shell scripts
         run: find . -name '*.sh' -exec shellcheck --severity=warning {} +
       - name: Check the JavaScript
-        run: node --check app/static/app.js
+        run: for file in app/static/*.js; do node --check "$file" || exit 1; done
       - name: Test the calculations
         run: node --test tests/*.test.js
