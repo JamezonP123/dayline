@@ -33,3 +33,41 @@ jobs:
         run: for file in app/static/*.js; do node --check "$file" || exit 1; done
       - name: Test the calculations
         run: node --test tests/*.test.js
+  install:
+    name: install on Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Package it the way a release does
+        run: git archive --prefix=dayline/ --output=dayline.tar.gz HEAD && sha256sum dayline.tar.gz > dayline.tar.gz.sha256
+      - name: Install it
+        run: sudo DAYLINE_SOURCE="file://$PWD" DAYLINE_PORT=9123 bash get.sh
+      - name: Update it, and check that the data and port are kept
+        run: |
+          curl -fsS http://localhost:9123/api/setup -H "Content-Type: application/json" -d '{"password": "test password"}'
+          sudo DAYLINE_SOURCE="file://$PWD" bash get.sh
+          curl -fsS http://localhost:9123/api/status | grep '"setup": true'
+
+  proxmox:
+    name: install on Proxmox (simulated)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Package it the way a release does
+        run: git archive --prefix=dayline/ --output=dayline.tar.gz HEAD && sha256sum dayline.tar.gz > dayline.tar.gz.sha256
+      - name: Run the installer
+        run: sudo bash tests/proxmox-install.sh "file://$PWD"
+
+  docker:
+    name: run in Docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and start it
+        run: docker compose up -d --build --wait
+      - name: Restart it, and check that the data is kept
+        run: |
+          curl -fsS http://localhost:8080/api/setup -H "Content-Type: application/json" -d '{"password": "test password"}'
+          docker compose down
+          docker compose up -d --wait
+          curl -fsS http://localhost:8080/api/status | grep '"setup": true'

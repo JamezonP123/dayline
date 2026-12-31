@@ -420,7 +420,7 @@ function settingsView() {
     <label class="f">Current password<input name="current" type="password" autocomplete="current-password" required></label>
     <label class="f">New password<input name="password" type="password" minlength="8" autocomplete="new-password" required><span class="hint">At least 8 characters</span></label>
     <button class="btn wide">Change password</button></form></section>
-  <section class="panel sect"><p class="soft">Dayline ${esc(S.version)}</p>${S.noPassword ? "" : '<button class="btn" data-act="logout">Sign out</button>'}</section>`;
+  <section class="panel sect"><p class="soft">Dayline ${esc(S.version)}. Free and open source, on <a href="https://github.com/JamezonP123/dayline" target="_blank" rel="noreferrer">GitHub</a>.</p>${S.noPassword ? "" : '<button class="btn" data-act="logout">Sign out</button>'}</section>`;
 }
 async function downloadCsv() {
   const { entries } = await api("GET", "entries");
