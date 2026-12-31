@@ -84,6 +84,19 @@ class DaylineTest(unittest.TestCase):
         _, reply = self.call("GET", "/api/entries?from=5000")
         self.assertEqual([e["start"] for e in reply["entries"]], [9000])
 
+    def test_a_goal_can_have_a_finish_date(self):
+        self.sign_in()
+        goal = {"name": "Guitar", "target_hours": 100, "target_date": "2027-05-12"}
+        status, guitar = self.call("POST", "/api/activities", goal)
+        self.assertEqual(status, 200)
+        _, state = self.call("GET", "/api/state?week=0&fortnight=0")
+        self.assertEqual(state["activities"][0]["target_date"], "2027-05-12")
+        for bad in ("2027-02-30", "soon", 5):
+            status, _ = self.call("PATCH", f"/api/activities/{guitar['id']}", {"target_date": bad})
+            self.assertEqual(status, 400)
+        status, _ = self.call("PATCH", f"/api/activities/{guitar['id']}", {"target_date": None})
+        self.assertEqual(status, 200)
+
     def set_ask_password(self, ask, password="test password"):
         status, _ = self.call("POST", "/api/access", {"ask_password": ask, "current": password})
         return status

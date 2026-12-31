@@ -31,5 +31,5 @@ jobs:
         run: find . -name '*.sh' -exec shellcheck --severity=warning {} +
       - name: Check the JavaScript
         run: node --check app/static/app.js
-      - name: Test the milestones and calendar
+      - name: Test the milestones, calendar and forecast
         run: node --test tests/*.test.js

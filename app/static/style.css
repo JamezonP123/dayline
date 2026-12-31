@@ -118,7 +118,7 @@ label.f>input,label.f>select{margin-top:5px;font-weight:400;font-size:16px}
 .spent label{display:flex;align-items:center;gap:8px}
 .spent input{width:92px!important;height:56px!important;font:600 26px/1 var(--num)}
 fieldset .chips{margin-top:10px}
-.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .sums{display:flex;flex-wrap:wrap;gap:16px 48px;margin:0}
 .sums dt{color:var(--soft);font-size:15px}
 .sums dd{margin:0;font:600 26px/1.25 var(--num)}.sums small{font-size:16px;font-weight:500;color:var(--soft)}
@@ -138,6 +138,7 @@ fieldset .chips{margin-top:10px}
 .l1{width:36%;height:36%}.l2{width:58%;height:58%}.l3{width:80%;height:80%}.l4{width:100%;height:100%}
 .cal-key{display:flex;align-items:center;gap:4px;font-size:14px;margin-top:8px}.cal-key span{--day:14px}
 .cal-day{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}.cal-day h3{font-size:17px}
+.outlook h2{font-size:24px}.outlook p{margin-top:4px;max-width:68ch}
 .medals{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .medals li{border:2px dashed var(--line);border-radius:12px;padding:14px 16px}
 .medals .got{border:2px solid var(--c);background:color-mix(in srgb,var(--c) 18%,var(--surface))}
