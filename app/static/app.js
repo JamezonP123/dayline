@@ -51,7 +51,7 @@ const open = () => S.activities.filter((a) => !a.archived);
 /** What the bar fills toward: the person's own goal, or else the next round number of hours. */
 function goalOf(a) {
   const h = total(a) / 3600, mine = a.target_hours > 0;
-  const to = mine ? a.target_hours : [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000].find((m) => m > h) ?? (Math.floor(h / 10000) + 1) * 10000;
+  const to = mine ? a.target_hours : nextMark(h);
   const left = to * 3600 - h * 3600;
   return { to, part: Math.min(1, h / to), done: mine && left <= 0,
     text: mine ? (left <= 0 ? `Goal of ${num(to)} hours reached` : `${hours(left)} to go to your ${num(to)} hour goal`) : `${hours(left)} until ${num(to)} hours` };
@@ -190,8 +190,16 @@ function activityView() {
     <div><dt>Sessions</dt><dd>${num(a.sessions)}</dd></div>
     ${a.sessions ? `<div><dt>Average session</dt><dd>${dur(a.logged / a.sessions)}</dd></div>` : ""}</dl>
     ${a.sessions ? weeksChart(a) : ""}</section>
+  <section class="panel log"><h2>Milestones</h2>${medals(a)}</section>
   <section class="panel log"><h2>Sessions</h2>${shown.length ? sessions(shown) : `<p class="soft" style="margin-top:6px">Nothing logged yet. Add your first session above.</p>`}
     ${S.entries.length > shown.length ? `<button class="link" data-act="all">Show all ${S.entries.length} sessions</button>` : ""}</section>`;
+}
+
+function medals(a) {
+  const have = a.base_hours * 3600 + a.logged;
+  return `<ul class="medals" style="--c:${color(a.id)}">${milestones(S.entries, a.base_hours, a.target_hours).map((m) =>
+    `<li class="${m.reached ? "got" : ""}"><b class="num">${num(m.hours)}</b><span>${m.goal ? "hours, your goal" : "hours"}</span>
+      <span class="at">${!m.reached ? `${hours(m.hours * 3600 - have)} to go` : m.at === null ? "Before Dayline" : `Reached ${when(m.at).replace(/^(Today|Yesterday)$/, (x) => x.toLowerCase())}`}</span></li>`).join("")}</ul>`;
 }
 
 function weeksChart(a) {
@@ -252,7 +260,7 @@ function openForm(html, save) {
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     const b = $("[type=submit]", form); b.disabled = true;
-    try { await save(new FormData(form)); dlg.close(); await load(); }
+    try { await celebrating(async () => { await save(new FormData(form)); dlg.close(); await load(); }); }
     catch (e) { $(".error", form).textContent = e.message; if (!(e instanceof Failure)) console.error(e); }
     finally { b.disabled = false; }
   };
@@ -261,6 +269,23 @@ function openForm(html, save) {
 }
 const buttons = (save, remove) => `<p class="error" role="alert"></p><div class="actions">${remove ? `<button type="button" class="btn danger" data-x="remove">${remove}</button>` : ""}<button type="button" class="btn push" data-x="cancel">Cancel</button><button type="submit" class="btn primary">${save}</button></div>`;
 
+/** Runs something that logs time, then says so if it took an activity past a milestone. */
+async function celebrating(fn) {
+  const before = new Map(S.activities.map((a) => [a.id, a]));
+  await fn();
+  for (const a of S.activities) {
+    const b = before.get(a.id), base = a.base_hours * 3600;
+    if (!b || b.base_hours !== a.base_hours) continue; // new, or its starting hours were edited
+    const mark = markPassed(base + b.logged, base + a.logged, a.target_hours);
+    if (!mark) continue;
+    dlg.innerHTML = `<div class="cheer" style="--c:${color(a.id)}"><p class="big"><b class="num">${num(mark)}</b> <span>hours</span></p>
+      <h2>${mark === a.target_hours ? `You reached your goal for ${esc(a.name)}` : `You've put ${num(mark)} hours into ${esc(a.name)}`}</h2>
+      <p>${mark === a.target_hours ? "Set a new one any time from Edit activity." : `Next up: ${num(a.target_hours > mark ? Math.min(a.target_hours, nextMark(mark)) : nextMark(mark))} hours.`}</p>
+      <button type="button" class="btn primary" data-x="cancel">Close</button></div>`;
+    if (!dlg.open) dlg.showModal();
+    return;
+  }
+}
 /** A day and a length become start and end times. Today's sessions end now; past days sit at noon. */
 function timesFor(day, seconds) {
   const a = sec(day), start = +day === +today() ? Math.max(a, Math.floor(now()) - seconds) : sec(new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12));
@@ -335,12 +360,13 @@ let busy = false; // one at a time, so a double click can't log twice
 async function once(fn) { if (busy) return; busy = true; try { await act(fn); } finally { busy = false; } }
 const actions = {
   log: (d) => logDialog({ activity_id: +d.id || (page() === "activity" && !activity(current())?.archived ? current() : undefined) }),
-  quick: (d) => once(async () => { await logged(+d.id, today(), d.m * 60, ""); await load(); }),
+  quick: (d) => once(async () => { await celebrating(async () => { await logged(+d.id, today(), d.m * 60, ""); await load(); }); }),
   edit: (d) => { const e = [...S.entries, ...S.recent].find((x) => x.id === +d.id); if (e) logDialog(e); },
   new: () => activityDialog(), change: (d) => activityDialog(activity(+d.id)),
   start: (d) => once(async () => { await api("POST", "timer/start", { activity_id: +d.id }); await load(); }),
   stop: () => once(async () => {
-    const { entry } = await api("POST", "timer/stop"); await load();
+    let entry;
+    await celebrating(async () => { ({ entry } = await api("POST", "timer/stop")); await load(); });
     if (entry) toast(`Logged ${dur(entry.end - entry.start)} of ${activity(entry.activity_id)?.name ?? "time"}`, "Edit", () => logDialog(entry));
   }),
   discard: () => once(async () => { await api("DELETE", `entries/${S.running.id}`); await load(); toast("Timer discarded"); }),
