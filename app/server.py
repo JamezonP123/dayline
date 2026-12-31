@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 STATIC = Path(__file__).resolve().parent / "static"
 DATA = Path(os.environ.get("DAYLINE_DATA", "data")).resolve()
 DB_PATH = DATA / "dayline.db"
@@ -265,9 +265,11 @@ def api_state(db, req):
 
 
 def api_entries(db, req):
-    where, args = "", ()
-    if "activity" in req.query:
-        where, args = "AND project_id=?", (query_int(req, "activity"),)
+    where, args = "", []
+    for key, test in (("activity", "project_id=?"), ("from", "start>=?")):
+        if key in req.query:
+            where += f" AND {test}"
+            args.append(query_int(req, key))
     rows = db.execute(f"SELECT {ENTRY} FROM entries WHERE end IS NOT NULL {where} ORDER BY start DESC, id DESC", args)
     return {"entries": [dict(r) for r in rows]}
 
