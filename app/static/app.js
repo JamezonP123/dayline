@@ -6,7 +6,7 @@ const ICON = {
 };
 const svg = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 
-const S = { settings: {}, activities: [], running: null, recent: [], entries: [], year: [], yearKey: "", day: null, scroll: null, offset: 0, sort: "recent", all: false, offline: false };
+const S = { settings: {}, activities: [], running: null, recent: [], entries: [], year: [], yearKey: "", day: null, scroll: null, part: null, only: undefined, offset: 0, sort: "recent", all: false, offline: false };
 try { S.sort = localStorage.getItem("sort") || "recent"; } catch {}
 
 /* ---------- time ---------- */
@@ -45,6 +45,7 @@ const when = (t) => {
 const activity = (id) => S.activities.find((a) => a.id === id);
 const color = (id) => `var(--c${activity(id)?.color ?? 0})`;
 const dot = (c) => `<span class="dot" style="--c:${c}"></span>`;
+const partName = (e) => activity(e.activity_id)?.parts.find((p) => p.id === e.part_id)?.name;
 const live = (id) => (S.running && (id === undefined || S.running.activity_id === id) ? Math.max(0, now() - S.running.start) : 0);
 const total = (a) => a.base_hours * 3600 + a.logged + live(a.id);
 const open = () => S.activities.filter((a) => !a.archived);
@@ -141,7 +142,7 @@ function render() {
   $(".logbtn").hidden = !open().length;
   hideTip();
   const r = S.running;
-  $("#timer").innerHTML = r ? `<div class="timer"><a class="what" href="#activity/${r.activity_id}">${esc(activity(r.activity_id)?.name ?? "Timer running")}</a>
+  $("#timer").innerHTML = r ? `<div class="timer"><a class="what" href="#activity/${r.activity_id}">${esc(activity(r.activity_id)?.name ?? "Timer running")}${partName(r) ? `, ${esc(partName(r))}` : ""}</a>
     <span class="clock num" id="elapsed"></span><button class="since" data-act="discard">Discard</button><button class="go" data-act="stop">Stop and log</button></div>` : "";
   const active = document.activeElement?.closest?.("#view [data-key]")?.dataset.key;
   $("#view").innerHTML = { home: homeView, activity: activityView, settings: settingsView }[page()]();
@@ -178,19 +179,24 @@ function tile(a) {
 }
 function sessions(list, named) {
   return `<ul class="rows">${list.map((e) => `<li><span class="when">${when(e.start)}</span>
-    <button class="main" data-act="edit" data-id="${e.id}" data-key="e${e.id}" title="Edit this session">${named ? `<b>${dot(color(e.activity_id))}${esc(activity(e.activity_id)?.name ?? "No activity")}</b>` : ""}${e.note ? `<span class="note">${esc(e.note)}</span>` : named ? "" : '<span class="soft">No note</span>'}</button>
+    <button class="main" data-act="edit" data-id="${e.id}" data-key="e${e.id}" title="Edit this session">${named ? `<b>${dot(color(e.activity_id))}${esc(activity(e.activity_id)?.name ?? "No activity")}${partName(e) ? `, ${esc(partName(e))}` : ""}</b>` : partName(e) ? `<b>${esc(partName(e))}</b>` : ""}${e.note ? `<span class="note">${esc(e.note)}</span>` : named || partName(e) ? "" : '<span class="soft">No note</span>'}</button>
     <span class="len num">${dur(e.end - e.start)}</span></li>`).join("")}</ul>`;
 }
 
 function activityView() {
   const a = activity(current());
   if (!a) return `<section class="welcome"><h1>This activity was deleted</h1><a class="btn" href="#">See all activities</a></section>`;
-  const [n, u] = hoursParts(total(a)), g = goalOf(a), shown = S.all ? S.entries : S.entries.slice(0, 20);
+  const [n, u] = hoursParts(total(a)), g = goalOf(a);
+  if (S.part !== null && !a.parts.some((p) => p.id === S.part)) S.part = null;
+  if (S.only && !a.parts.some((p) => p.id === S.only)) S.only = undefined;
+  const wanted = S.only === undefined ? S.entries : S.entries.filter((e) => e.part_id === S.only), shown = S.all ? wanted : wanted.slice(0, 20);
   const weekSum = a.week + (S.running?.start >= sec(weekOf(today())) ? live(a.id) : 0);
   return `<a class="crumb" href="#" data-key="back">${svg("back")}All activities</a>
   <section class="banner" style="--c:${color(a.id)}"><div class="who"><h1>${esc(a.name)}</h1><button class="link" data-act="change" data-id="${a.id}" data-key="change">Edit activity</button></div>
     <p class="big"><b class="num" data-total="${a.id}">${n}</b> <span>${u}</span></p>
     <div class="fill"><i style="width:${g.part * 100}%"></i></div><p>${g.text}</p></section>
+  ${a.archived || !a.parts.length ? "" : `<div class="picks" role="group" aria-label="Sub-category for the time you log">${[{ id: null, name: "Other" }, ...a.parts].map((p) =>
+    `<button data-act="part" data-id="${p.id ?? ""}" data-key="p${p.id}" aria-pressed="${p.id === S.part}">${esc(p.name)}</button>`).join("")}</div>`}
   ${a.archived ? "" : `<div class="logbar"><span>Log time for today</span>${[15, 30, 60, 120].map((m) => `<button class="btn" data-act="quick" data-id="${a.id}" data-m="${m}" data-key="q${m}">+ ${dur(m * 60)}</button>`).join("")}
     <button class="btn" data-act="log" data-id="${a.id}" data-key="other">Other amount or day</button>
     ${live(a.id) ? "" : `<button class="btn" data-act="start" data-id="${a.id}" data-key="start">${svg("play")}Start a timer</button>`}</div>`}
@@ -201,10 +207,11 @@ function activityView() {
     <div><dt>Sessions</dt><dd>${num(a.sessions)}</dd></div>
     ${a.sessions ? `<div><dt>Average session</dt><dd>${dur(a.logged / a.sessions)}</dd></div>` : ""}</dl>
     ${a.sessions ? weeksChart(a) : ""}</section>
+  ${a.parts.length && a.sessions ? split(a) : ""}
   <section class="panel log"><h2>Milestones</h2>${medals(a)}</section>
   ${a.sessions ? calendar(S.entries, false, a.id) : ""}
-  <section class="panel log"><h2>Sessions</h2>${shown.length ? sessions(shown) : `<p class="soft" style="margin-top:6px">Nothing logged yet. Add your first session above.</p>`}
-    ${S.entries.length > shown.length ? `<button class="link" data-act="all">Show all ${S.entries.length} sessions</button>` : ""}</section>`;
+  <section class="panel log" id="sessions"><div class="calhead"><h2>Sessions</h2>${S.only === undefined ? "" : `<p class="soft">${esc(S.only === null ? "Other" : a.parts.find((p) => p.id === S.only).name)} only</p><button class="link" data-act="only" data-key="every">Show every session</button>`}</div>${shown.length ? sessions(shown) : S.only !== undefined ? '<p class="soft" style="margin-top:6px">No sessions here yet.</p>' : `<p class="soft" style="margin-top:6px">Nothing logged yet. Add your first session above.</p>`}
+    ${wanted.length > shown.length ? `<button class="link" data-act="all">Show all ${wanted.length} sessions</button>` : ""}</section>`;
 }
 
 /** When the goal will be reached at the current pace, and what it takes to finish by a chosen date. */
@@ -253,6 +260,15 @@ function calendar(entries, named, id) {
     ${picked ? `<div class="cal-day"><h3>${date(picked.date, long)}</h3>${list.length ? sessions(list, named) : '<p class="soft">Nothing logged.</p>'}</div>` : ""}</section>`;
 }
 
+/** Hours in each sub-category. Selecting one shows just its sessions. */
+function split(a) {
+  const rows = breakdown(S.entries, a.parts), most = Math.max(...rows.map((r) => r.seconds)), sum = rows.reduce((s, r) => s + r.seconds, 0);
+  return `<section class="panel log" style="--c:${color(a.id)}"><h2>Sub-categories</h2>
+    <ul class="split">${rows.map((r) => `<li><button data-act="only" data-id="${r.id ?? "other"}" data-key="o${r.id}" aria-pressed="${S.only === r.id}" title="Show these sessions">
+      <span>${esc(r.name)}</span><span class="bar"><i style="width:${(r.seconds / most) * 100}%"></i></span><b class="num">${dur(r.seconds)}</b><span class="soft num">${Math.round((r.seconds / sum) * 100)}%</span></button></li>`).join("")}</ul>
+    ${a.base_hours ? `<p class="hint">This leaves out the ${num(a.base_hours)} hours from before Dayline.</p>` : ""}</section>`;
+}
+
 function medals(a) {
   const have = a.base_hours * 3600 + a.logged;
   return `<ul class="medals" style="--c:${color(a.id)}">${milestones(S.entries, a.base_hours, a.target_hours).map((m) =>
@@ -299,7 +315,7 @@ async function downloadCsv() {
   const { entries } = await api("GET", "entries");
   // A leading ' stops spreadsheet apps from running text such as =1+1 as a formula.
   const cell = (v) => { let s = String(v ?? ""); if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
-  const rows = [["Date", "Activity", "Hours", "Note"], ...entries.map((e) => [iso(new Date(e.start * 1000)), activity(e.activity_id)?.name ?? "", +((e.end - e.start) / 3600).toFixed(4), e.note])];
+  const rows = [["Date", "Activity", "Sub-category", "Hours", "Note"], ...entries.map((e) => [iso(new Date(e.start * 1000)), activity(e.activity_id)?.name ?? "", partName(e) ?? "", +((e.end - e.start) / 3600).toFixed(4), e.note])];
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" }));
   link.download = `dayline-${iso(today())}.csv`;
@@ -349,8 +365,8 @@ function timesFor(day, seconds) {
   const a = sec(day), start = +day === +today() ? Math.max(a, Math.floor(now()) - seconds) : sec(new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12));
   return { start, end: start + seconds };
 }
-async function logged(id, day, seconds, note) {
-  const { entry } = await api("POST", "entries", { activity_id: id, note, ...timesFor(day, seconds) });
+async function logged(id, day, seconds, note, part_id = null) {
+  const { entry } = await api("POST", "entries", { activity_id: id, part_id, note, ...timesFor(day, seconds) });
   toast(`Logged ${dur(seconds)} of ${activity(id).name}`, "Undo", () => act(async () => { await api("DELETE", `entries/${entry.id}`); await load(); }));
 }
 function logDialog(e = {}) {
@@ -358,16 +374,17 @@ function logDialog(e = {}) {
   const pick = S.activities.filter((a) => !a.archived || a.id === e.activity_id);
   const form = openForm(`<h2>${e.id ? "Edit session" : "Log time"}</h2>
     <label class="f">Activity<select name="activity" required>${e.activity_id ? "" : '<option value="">Choose one</option>'}${pick.map((a) => `<option value="${a.id}" ${a.id === e.activity_id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>
+    <label class="f" hidden>Sub-category<select name="part"></select></label>
     <fieldset><legend>Time spent</legend><div class="spent"><label><input name="h" type="number" min="0" max="167" inputmode="numeric" placeholder="0" value="${Math.floor(mins / 60) || ""}">hours</label>
       <label><input name="m" type="number" min="0" max="999" inputmode="numeric" placeholder="0" value="${mins % 60 || ""}">minutes</label></div>
       <div class="chips">${[15, 30, 60].map((m) => `<button type="button" class="btn" data-m="${m}">+ ${dur(m * 60)}</button>`).join("")}</div></fieldset>
     <label class="f">Day<input type="date" name="day" value="${day}" max="${iso(today())}" required></label>
     <label class="f">Note, if you want one<input name="note" maxlength="1000" autocomplete="off" value="${esc(e.note)}"></label>
     ${buttons(e.id ? "Save" : "Log time", e.id && "Delete")}`, async (f) => {
-    const m = (+f.get("h") || 0) * 60 + (+f.get("m") || 0), id = +f.get("activity"), d = f.get("day");
+    const m = (+f.get("h") || 0) * 60 + (+f.get("m") || 0), id = +f.get("activity"), d = f.get("day"), part = +f.get("part") || null;
     if (!m) throw new Failure("Enter how much time you spent.");
-    if (!e.id) return logged(id, fromIso(d), m * 60, f.get("note"));
-    const body = { activity_id: id, note: f.get("note") };
+    if (!e.id) return logged(id, fromIso(d), m * 60, f.get("note"), part);
+    const body = { activity_id: id, part_id: part, note: f.get("note") };
     if (d !== day) Object.assign(body, timesFor(fromIso(d), m === mins ? e.end - e.start : m * 60));
     else if (m !== mins) Object.assign(body, { start: e.start, end: e.start + m * 60 });
     await api("PATCH", `entries/${e.id}`, body); toast("Session saved");
@@ -377,10 +394,16 @@ function logDialog(e = {}) {
     const m = (+form.h.value || 0) * 60 + (+form.m.value || 0) + +b.dataset.m;
     form.h.value = Math.floor(m / 60) || ""; form.m.value = m % 60 || "";
   });
+  const fillParts = () => {
+    const list = activity(+form.activity.value)?.parts ?? [];
+    form.part.innerHTML = [{ id: "", name: "Other" }, ...list].map((p) => `<option value="${p.id}" ${p.id === e.part_id ? "selected" : ""}>${esc(p.name)}</option>`).join("");
+    form.part.parentElement.hidden = !list.length;
+  };
+  form.activity.addEventListener("change", fillParts); fillParts();
   (e.activity_id ? form.h : form.activity).focus();
   $("[data-x=remove]", form)?.addEventListener("click", () => act(async () => {
     await api("DELETE", `entries/${e.id}`); dlg.close(); await load();
-    toast("Session deleted", ...(e.activity_id ? ["Undo", () => act(async () => { await api("POST", "entries", { activity_id: e.activity_id, note: e.note, start: e.start, end: e.end }); await load(); })] : []));
+    toast("Session deleted", ...(e.activity_id ? ["Undo", () => act(async () => { await api("POST", "entries", { activity_id: e.activity_id, part_id: e.part_id, note: e.note, start: e.start, end: e.end }); await load(); })] : []));
   }));
 }
 
@@ -395,13 +418,25 @@ function activityDialog(a) {
     <div class="pair">${box("target_hours", "Total hours goal", "Optional, such as 100", 1000000)}
       <label class="f">Finish by<input name="target_date" type="date" value="${esc(a?.target_date)}"><span class="hint">Optional, for a total goal</span></label></div>
     <div class="pair">${box("weekly_hours", "Weekly hours goal", "Optional, such as 3", 168)}${box("base_hours", "Hours already put in", "Optional, before Dayline", 1000000)}</div>
+    <fieldset><legend>Sub-categories</legend><div class="parts"></div>
+      <button type="button" class="link" data-x="add">Add a sub-category</button><p class="hint">Optional, such as reading or listening.${a?.parts.length ? " Sessions in one you remove move to Other." : ""}</p></fieldset>
     ${a ? `<label class="check"><input type="checkbox" name="archived" ${a.archived ? "checked" : ""}>Archive: keep the hours, but take it off the main page</label>` : ""}
     ${buttons(a ? "Save" : "Add activity", a && "Delete")}`, async (f) => {
     const body = { name: f.get("name"), color: +f.get("color"), archived: !!f.get("archived"), target_date: f.get("target_date") || null };
     for (const k of ["target_hours", "weekly_hours", "base_hours"]) body[k] = +f.get(k) || null;
+    body.parts = [...form.querySelectorAll(".parts input")].filter((i) => i.value.trim()).map((i) => ({ id: +i.dataset.id || null, name: i.value }));
     await (a ? api("PATCH", `activities/${a.id}`, body) : api("POST", "activities", body));
     toast(a ? "Activity saved" : "Activity added");
   });
+  const addPart = (p) => {
+    const row = document.createElement("div");
+    row.innerHTML = `<input maxlength="60" autocomplete="off" aria-label="Sub-category name" data-id="${p?.id ?? ""}" value="${esc(p?.name)}"><button type="button" class="link">Remove</button>`;
+    $("button", row).onclick = () => { row.remove(); $("[data-x=add]", form).focus(); };
+    $(".parts", form).append(row);
+    return $("input", row);
+  };
+  a?.parts.forEach(addPart);
+  $("[data-x=add]", form).onclick = () => addPart().focus();
   form.name.focus();
   const rm = $("[data-x=remove]", form); let sure = false;
   rm?.addEventListener("click", () => {
@@ -418,17 +453,23 @@ function activityDialog(a) {
 let busy = false; // one at a time, so a double click can't log twice
 async function once(fn) { if (busy) return; busy = true; try { await act(fn); } finally { busy = false; } }
 const actions = {
-  log: (d) => logDialog({ activity_id: +d.id || (page() === "activity" && !activity(current())?.archived ? current() : undefined) }),
-  quick: (d) => once(async () => { await celebrating(async () => { await logged(+d.id, today(), d.m * 60, ""); await load(); }); }),
+  log: (d) => logDialog({ part_id: page() === "activity" ? S.part : null, activity_id: +d.id || (page() === "activity" && !activity(current())?.archived ? current() : undefined) }),
+  quick: (d) => once(async () => { await celebrating(async () => { await logged(+d.id, today(), d.m * 60, "", S.part); await load(); }); }),
   edit: (d) => { const e = [...S.entries, ...S.recent, ...S.year].find((x) => x.id === +d.id); if (e) logDialog(e); },
   new: () => activityDialog(), change: (d) => activityDialog(activity(+d.id)),
-  start: (d) => once(async () => { await api("POST", "timer/start", { activity_id: +d.id }); await load(); }),
+  start: (d) => once(async () => { await api("POST", "timer/start", { activity_id: +d.id, part_id: S.part }); await load(); }),
   stop: () => once(async () => {
     let entry;
     await celebrating(async () => { ({ entry } = await api("POST", "timer/stop")); await load(); });
     if (entry) toast(`Logged ${dur(entry.end - entry.start)} of ${activity(entry.activity_id)?.name ?? "time"}`, "Edit", () => logDialog(entry));
   }),
   discard: () => once(async () => { await api("DELETE", `entries/${S.running.id}`); await load(); toast("Timer discarded"); }),
+  part: (d) => { S.part = +d.id || null; render(); },
+  only: (d) => {
+    const id = d.id === undefined ? undefined : d.id === "other" ? null : +d.id;
+    S.only = id === S.only ? undefined : id; S.all = false; render();
+    if (S.only !== undefined) $("#sessions").scrollIntoView({ block: "nearest" });
+  },
   day: (d) => { S.day = S.day === d.day ? null : d.day; render(); },
   all: () => { S.all = true; render(); },
   csv: () => act(downloadCsv),
@@ -494,7 +535,7 @@ setInterval(tick, 500);
 const sync = () => { if ($("#view") && !document.hidden && !dlg.open && !busy && page() !== "settings") load(false).catch(() => {}); };
 setInterval(sync, 20000);
 document.addEventListener("visibilitychange", sync);
-addEventListener("hashchange", () => { if ($("#view")) { S.all = false; S.day = S.scroll = null; scrollTo(0, 0); act(load); } });
+addEventListener("hashchange", () => { if ($("#view")) { S.all = false; S.day = S.scroll = S.part = null; S.only = undefined; scrollTo(0, 0); act(load); } });
 let width = innerWidth;
 addEventListener("resize", () => { if ((innerWidth < 600) !== (width < 600) && $("#view")) render(); width = innerWidth; });
 

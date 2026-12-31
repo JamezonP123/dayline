@@ -31,6 +31,7 @@ If the container uses DHCP, reserve its address in your router so the link keeps
 ## Using it
 
 - **Activities:** add anything you want to count hours for. If you've already put time in, enter those hours and the count starts from there.
+- **Sub-categories:** split an activity into parts, such as reading and listening inside Learning Japanese. They're optional, and you add them from Edit activity.
 - **Log time:** press Log on an activity, then enter how long you spent and which day. The activity's own page has one-click buttons for 15 minutes up to 2 hours.
 - **Goals:** each activity can have a total goal (100 hours), a weekly goal (3 hours a week), both or neither. With a total goal, the activity's page shows when you'll reach it at your current pace, and you can add a date to finish by. Without one, the bar fills toward the next round number.
 - **Milestones:** each activity marks 10, 25, 50, 100 hours and beyond, plus your own goal, with the date you reached each one.
