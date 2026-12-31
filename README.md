@@ -37,6 +37,12 @@ If the container uses DHCP, reserve its address in your router so the link keeps
 - **Keyboard:** `N` logs time.
 - **On your phone:** open the same address and add it to your home screen.
 
+## Open without a password
+
+In Settings, under Signing in, you can stop Dayline asking for its password. Anyone on your home network can then see, change or delete everything, so only do this on a network you trust. The password is still needed for visits through a proxy or a public address, and to turn this setting back.
+
+A backup downloaded without signing in leaves the password out. If you restore one, Dayline asks you to create a new password.
+
 ## Update
 
 Unpack the new version on the Proxmox host and run this with your container's number:

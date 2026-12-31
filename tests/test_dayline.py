@@ -34,13 +34,13 @@ class DaylineTest(unittest.TestCase):
         self.server.wait()
         self.folder.cleanup()
 
-    def call(self, method, path, body=None):
+    def call(self, method, path, body=None, headers=None):
         """Send a request. Returns the status code and the reply."""
         request = urllib.request.Request(
             URL + path,
             method=method,
             data=None if body is None else json.dumps(body).encode(),
-            headers={"Content-Type": "application/json", "Cookie": self.cookie},
+            headers={"Content-Type": "application/json", "Cookie": self.cookie, **(headers or {})},
         )
         try:
             reply = urllib.request.urlopen(request)
@@ -75,6 +75,38 @@ class DaylineTest(unittest.TestCase):
             "POST", "/api/entries", {"activity_id": guitar["id"], "start": 1000, "end": 1000}
         )
         self.assertEqual(status, 400)
+
+    def set_ask_password(self, ask, password="test password"):
+        status, _ = self.call("POST", "/api/access", {"ask_password": ask, "current": password})
+        return status
+
+    def visit_signed_out(self, headers=None):
+        """Open Dayline as someone who hasn't signed in."""
+        cookie, self.cookie = self.cookie, ""
+        status, _ = self.call("GET", "/api/state?week=0&fortnight=0", headers=headers)
+        self.cookie = cookie
+        return status
+
+    def test_password_is_asked_for_until_it_is_turned_off(self):
+        self.sign_in()
+        self.assertEqual(self.visit_signed_out(), 401)
+        self.assertEqual(self.set_ask_password(False), 200)
+        self.assertEqual(self.visit_signed_out(), 200)
+        self.assertEqual(self.set_ask_password(True), 200)
+        self.assertEqual(self.visit_signed_out(), 401)
+
+    def test_turning_it_off_needs_the_right_password(self):
+        self.sign_in()
+        self.assertEqual(self.set_ask_password(False, "wrong password"), 403)
+        self.assertEqual(self.visit_signed_out(), 401)
+
+    def test_visits_from_the_internet_still_need_the_password(self):
+        self.sign_in()
+        self.set_ask_password(False)
+        self.assertEqual(self.visit_signed_out({"Host": "192.168.0.50:8080"}), 200)
+        self.assertEqual(self.visit_signed_out({"Host": "dayline.example.com"}), 401)
+        self.assertEqual(self.visit_signed_out({"Host": "8.8.8.8"}), 401)
+        self.assertEqual(self.visit_signed_out({"X-Forwarded-For": "8.8.8.8"}), 401)
 
 
 if __name__ == "__main__":
