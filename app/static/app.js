@@ -1,0 +1,417 @@
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const ICON = {
+  back: '<path d="M15 5l-7 7 7 7"/>', play: '<path d="M7 4.5v15l12-7.5z"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+};
+const svg = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
+
+const S = { settings: {}, activities: [], running: null, recent: [], entries: [], offset: 0, sort: "recent", all: false, offline: false };
+try { S.sort = localStorage.getItem("sort") || "recent"; } catch {}
+
+/* ---------- time ---------- */
+const now = () => Date.now() / 1000 + S.offset;
+const sec = (d) => d.getTime() / 1000;
+const pad = (n) => String(n).padStart(2, "0");
+const day0 = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const today = () => day0(new Date(now() * 1000));
+const weekOf = (d) => addDays(d, -((d.getDay() - (S.settings.week_start ?? 1) + 7) % 7));
+const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const fromIso = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const date = (d, o) => new Intl.DateTimeFormat(undefined, o).format(d);
+const dur = (s) => {
+  const m = Math.round(s / 60), h = Math.floor(m / 60);
+  return s > 0 && !m ? "< 1m" : !h ? `${m}m` : m % 60 ? `${h}h ${m % 60}m` : `${h}h`;
+};
+const stopwatch = (s) => { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`; };
+const num = (v) => new Intl.NumberFormat(undefined, { maximumFractionDigits: v < 100 ? 1 : 0 }).format(v);
+/** "42.5 hours", or minutes while the count is still under an hour. */
+const hours = (s) => { const [n, u] = hoursParts(s); return `${n} ${u}`; };
+const hoursParts = (s) => {
+  const m = Math.round(s / 60);
+  if (m < 60) return [String(m), m === 1 ? "minute" : "minutes"];
+  const v = num(s / 3600); return [v, v === "1" ? "hour" : "hours"];
+};
+const when = (t) => {
+  const d = day0(new Date(t * 1000)), n = Math.round((today() - d) / 864e5);
+  if (n === 0) return "Today";
+  if (n === 1) return "Yesterday";
+  if (n > 1 && n < 7) return date(d, { weekday: "long" });
+  return date(d, { month: "short", day: "numeric", ...(d.getFullYear() !== today().getFullYear() && { year: "numeric" }) });
+};
+
+/* ---------- activities ---------- */
+const activity = (id) => S.activities.find((a) => a.id === id);
+const color = (id) => `var(--c${activity(id)?.color ?? 0})`;
+const dot = (c) => `<span class="dot" style="--c:${c}"></span>`;
+const live = (id) => (S.running && (id === undefined || S.running.activity_id === id) ? Math.max(0, now() - S.running.start) : 0);
+const total = (a) => a.base_hours * 3600 + a.logged + live(a.id);
+const open = () => S.activities.filter((a) => !a.archived);
+/** What the bar fills toward: the person's own goal, or else the next round number of hours. */
+function goalOf(a) {
+  const h = total(a) / 3600, mine = a.target_hours > 0;
+  const to = mine ? a.target_hours : [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000].find((m) => m > h) ?? (Math.floor(h / 10000) + 1) * 10000;
+  const left = to * 3600 - h * 3600;
+  return { to, part: Math.min(1, h / to), done: mine && left <= 0,
+    text: mine ? (left <= 0 ? `Goal of ${num(to)} hours reached` : `${hours(left)} to go to your ${num(to)} hour goal`) : `${hours(left)} until ${num(to)} hours` };
+}
+
+/* ---------- server ---------- */
+class Failure extends Error {}
+async function api(method, path, body) {
+  let res;
+  try {
+    res = await fetch(`/api/${path}`, {
+      method,
+      ...(method !== "GET" && { body: JSON.stringify(body ?? {}), headers: { "Content-Type": "application/json" } }),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch {
+    setOffline(true);
+    throw new Failure("Can't reach the Dayline server. Check that it's running, then try again.");
+  }
+  setOffline(false);
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && path !== "login") { boot(); throw new Failure("You've been signed out. Sign in again."); }
+  if (!res.ok) throw new Failure(data.error || "Something went wrong on the server.");
+  return data;
+}
+function setOffline(v) { S.offline = v; const el = $("#offline"); if (el) el.hidden = !v; }
+const act = async (fn) => { try { return await fn(); } catch (e) { if (!(e instanceof Failure)) console.error(e); toast(e.message); } };
+
+let toastTimer;
+function toast(message, label, fn) {
+  const el = $("#toast"); el.textContent = "";
+  el.append(message);
+  if (label) {
+    const b = document.createElement("button"); b.textContent = label;
+    b.onclick = () => { el.textContent = ""; fn(); }; el.append(b);
+  }
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.textContent = ""), label ? 9000 : 4000);
+}
+
+/* ---------- loading ---------- */
+const page = () => location.hash === "#settings" ? "settings" : /^#activity\/\d+$/.test(location.hash) ? "activity" : "home";
+const current = () => +location.hash.split("/")[1];
+let loadSeq = 0, lastSeen = "";
+async function load(force = true) {
+  const seq = ++loadSeq, id = page() === "activity" ? current() : null;
+  const [state, list] = await Promise.all([
+    api("GET", `state?week=${sec(weekOf(today()))}&fortnight=${sec(addDays(today(), -13))}`),
+    id ? api("GET", `entries?activity=${id}`) : { entries: [] },
+  ]);
+  if (seq !== loadSeq) return;
+  // The first load doesn't know which day the week starts on yet.
+  const first = S.settings.week_start === undefined;
+  S.offset = state.now - Date.now() / 1000;
+  const { settings, activities, running, recent, version } = state;
+  Object.assign(S, { settings, activities, running, recent, version, entries: list.entries });
+  if (first && settings.week_start !== 1) return load(force);
+  const seen = JSON.stringify([settings, activities, running, recent, list.entries]);
+  if (force || seen !== lastSeen) { lastSeen = seen; applyTheme(); render(); }
+}
+function applyTheme() {
+  let t = S.settings.theme;
+  try { t ? localStorage.setItem("theme", t) : (t = localStorage.getItem("theme")); } catch {}
+  const dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  $("meta[name=theme-color]").content = dark ? "#0C1D1A" : "#E3EBE8";
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+
+/* ---------- views ---------- */
+const brand = '<img src="/icon.svg" alt="">Dayline';
+function render() {
+  if (!$("#view")) $("#app").innerHTML = `<div class="wrap"><header><a class="brand" href="#">${brand}</a>
+      <nav aria-label="Main"><a href="#" data-page="home">Activities</a><a href="#settings" data-page="settings">Settings</a></nav>
+      <button class="btn primary logbtn" data-act="log" title="Log time: press N">${svg("plus")}Log time</button></header>
+      <div id="offline" class="offline" role="alert" ${S.offline ? "" : "hidden"}>Dayline can't reach the server. It will reconnect by itself.</div>
+      <div id="timer"></div><main id="view"></main></div>`;
+  document.querySelectorAll("nav a").forEach((a) =>
+    (a.dataset.page === "settings") === (page() === "settings") ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+  $(".logbtn").hidden = !open().length;
+  hideTip();
+  const r = S.running;
+  $("#timer").innerHTML = r ? `<div class="timer"><a class="what" href="#activity/${r.activity_id}">${esc(activity(r.activity_id)?.name ?? "Timer running")}</a>
+    <span class="clock num" id="elapsed"></span><button class="since" data-act="discard">Discard</button><button class="go" data-act="stop">Stop and log</button></div>` : "";
+  const active = document.activeElement?.closest?.("#view [data-key]")?.dataset.key;
+  $("#view").innerHTML = { home: homeView, activity: activityView, settings: settingsView }[page()]();
+  if (active) $(`#view [data-key="${CSS.escape(active)}"]`)?.focus({ preventScroll: true });
+  tick();
+}
+
+const SORTS = { recent: "Recent first", hours: "Most hours", name: "Name" };
+function homeView() {
+  const list = open(), old = S.activities.filter((a) => a.archived);
+  if (!S.activities.length) return `<section class="welcome"><h1>What are you putting time into?</h1>
+    <p class="soft">Add anything you want to count hours for, like guitar, Spanish, the gym or a game. Then log time whenever you do it and watch the total grow.</p>
+    <button class="btn primary" data-act="new">${svg("plus")}Add your first activity</button></section>`;
+  list.sort((x, y) => S.sort === "hours" ? total(y) - total(x) : S.sort === "name" ? 0 : (live(y.id) ? Infinity : y.last ?? 0) - (live(x.id) ? Infinity : x.last ?? 0) || y.id - x.id);
+  const week = list.reduce((s, a) => s + a.week, 0) + (S.running?.start >= sec(weekOf(today())) ? live() : 0);
+  return `<div class="pagehead"><h1>${week ? `${hours(week)} this week` : "Nothing logged yet this week"}</h1>
+      ${list.length > 1 ? `<label><span class="sr">Order</span><select data-set="sort" data-key="sort">${Object.entries(SORTS).map(([k, l]) => `<option value="${k}" ${k === S.sort ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
+      <button class="btn" data-act="new" data-key="new">New activity</button></div>
+    <div class="shelf">${list.map(tile).join("")}</div>
+    ${S.recent.length ? `<section class="panel log"><h2>Latest sessions</h2>${sessions(S.recent, true)}</section>` : ""}
+    ${old.length ? `<section class="panel log"><h2>Archived</h2><ul class="rows plain">${old.map((a) => `<li><a class="main" href="#activity/${a.id}"><b>${dot(color(a.id))}${esc(a.name)}</b></a><span class="len num">${hours(total(a))}</span></li>`).join("")}</ul></section>` : ""}`;
+}
+function tile(a) {
+  const [n, u] = hoursParts(total(a)), g = goalOf(a);
+  const line = live(a.id) ? "Timer running" : a.last ? `Last: ${when(a.last).replace(/^(Today|Yesterday)$/, (x) => x.toLowerCase())}` : "No sessions yet";
+  return `<article class="tile ${live(a.id) ? "live" : ""}" style="--c:${color(a.id)}"><a href="#activity/${a.id}" data-key="t${a.id}">
+      <h2>${esc(a.name)}</h2><p class="big"><b class="num" data-total="${a.id}">${n}</b> <span>${u}</span></p>
+      <p>${line}</p><p>${a.weekly_hours ? `${dur(a.week)} of ${dur(a.weekly_hours * 3600)} this week` : `${dur(a.fortnight)} in the past two weeks`}</p></a>
+    <button class="add" data-act="log" data-id="${a.id}" data-key="l${a.id}" aria-label="Log time for ${esc(a.name)}">${svg("plus")}Log</button>
+    <div class="fill" role="img" aria-label="${esc(g.text)}" title="${esc(g.text)}"><i style="width:${g.part * 100}%"></i></div></article>`;
+}
+function sessions(list, named) {
+  return `<ul class="rows">${list.map((e) => `<li><span class="when">${when(e.start)}</span>
+    <button class="main" data-act="edit" data-id="${e.id}" data-key="e${e.id}" title="Edit this session">${named ? `<b>${dot(color(e.activity_id))}${esc(activity(e.activity_id)?.name ?? "No activity")}</b>` : ""}${e.note ? `<span class="note">${esc(e.note)}</span>` : named ? "" : '<span class="soft">No note</span>'}</button>
+    <span class="len num">${dur(e.end - e.start)}</span></li>`).join("")}</ul>`;
+}
+
+function activityView() {
+  const a = activity(current());
+  if (!a) return `<section class="welcome"><h1>This activity was deleted</h1><a class="btn" href="#">See all activities</a></section>`;
+  const [n, u] = hoursParts(total(a)), g = goalOf(a), shown = S.all ? S.entries : S.entries.slice(0, 20);
+  const weekSum = a.week + (S.running?.start >= sec(weekOf(today())) ? live(a.id) : 0);
+  return `<a class="crumb" href="#" data-key="back">${svg("back")}All activities</a>
+  <section class="banner" style="--c:${color(a.id)}"><div class="who"><h1>${esc(a.name)}</h1><button class="link" data-act="change" data-id="${a.id}" data-key="change">Edit activity</button></div>
+    <p class="big"><b class="num" data-total="${a.id}">${n}</b> <span>${u}</span></p>
+    <div class="fill"><i style="width:${g.part * 100}%"></i></div><p>${g.text}</p></section>
+  ${a.archived ? "" : `<div class="logbar"><span>Log time for today</span>${[15, 30, 60, 120].map((m) => `<button class="btn" data-act="quick" data-id="${a.id}" data-m="${m}" data-key="q${m}">+ ${dur(m * 60)}</button>`).join("")}
+    <button class="btn" data-act="log" data-id="${a.id}" data-key="other">Other amount or day</button>
+    ${live(a.id) ? "" : `<button class="btn" data-act="start" data-id="${a.id}" data-key="start">${svg("play")}Start a timer</button>`}</div>`}
+  <section class="panel"><dl class="sums">
+    <div><dt>This week</dt><dd>${dur(weekSum)}${a.weekly_hours ? `<small> of ${dur(a.weekly_hours * 3600)}</small>` : ""}</dd></div>
+    <div><dt>Past two weeks</dt><dd>${dur(a.fortnight + live(a.id))}</dd></div>
+    <div><dt>Sessions</dt><dd>${num(a.sessions)}</dd></div>
+    ${a.sessions ? `<div><dt>Average session</dt><dd>${dur(a.logged / a.sessions)}</dd></div>` : ""}</dl>
+    ${a.sessions ? weeksChart(a) : ""}</section>
+  <section class="panel log"><h2>Sessions</h2>${shown.length ? sessions(shown) : `<p class="soft" style="margin-top:6px">Nothing logged yet. Add your first session above.</p>`}
+    ${S.entries.length > shown.length ? `<button class="link" data-act="all">Show all ${S.entries.length} sessions</button>` : ""}</section>`;
+}
+
+function weeksChart(a) {
+  const n = innerWidth < 600 ? 8 : 12, w = weekOf(today()), cols = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const s = addDays(w, -7 * i), e = addDays(s, 7);
+    const list = S.entries.filter((x) => x.start >= sec(s) && x.start < sec(e));
+    cols.push({ s, v: list.reduce((t, x) => t + x.end - x.start, 0), n: list.length });
+  }
+  const goal = (a.weekly_hours || 0) * 3600, max = Math.max(3600, goal, ...cols.map((c) => c.v)) * 1.12;
+  const label = (d) => date(d, { month: "short", day: "numeric" });
+  return `<h2>Hours per week</h2>${goal ? `<p class="goalkey">Your weekly goal, ${dur(goal)}</p>` : ""}<div class="plot" style="--c:${color(a.id)}">
+    ${goal ? `<div class="goal" style="bottom:${(goal / max) * 100}%"></div>` : ""}
+    ${cols.map((c) => `<div class="col" tabindex="0" role="img" aria-label="Week of ${label(c.s)}: ${dur(c.v)}" data-tip="${esc(JSON.stringify([`Week of ${label(c.s)}`, `${dur(c.v)} in ${c.n} session${c.n === 1 ? "" : "s"}`]))}">${c.v ? `<span>${num(c.v / 3600)}</span>` : ""}<i style="height:${(c.v / max) * 100}%"></i></div>`).join("")}</div>
+    <div class="xaxis" aria-hidden="true">${cols.map((c, i) => `<span>${(n - 1 - i) % 2 ? "" : i === n - 1 ? "Now" : label(c.s)}</span>`).join("")}</div>`;
+}
+
+function settingsView() {
+  const s = S.settings, sel = (k, o) => `<select name="${k}">${o.map(([v, l]) => `<option value="${v}" ${String(s[k]) === String(v) ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+  return `<div class="pagehead"><h1>Settings</h1></div>
+  <section class="panel"><form class="settings" id="prefs">
+    <label class="f">Appearance${sel("theme", [["auto", "Match this device"], ["light", "Light"], ["dark", "Dark"]])}</label>
+    <label class="f">Week starts on${sel("week_start", [[1, "Monday"], [0, "Sunday"], [6, "Saturday"]])}</label></form></section>
+  <section class="panel"><h2>Your data</h2><p class="soft" style="margin:6px 0 16px;max-width:62ch">The backup is the whole database in one file, and the README explains how to restore it. The CSV opens in any spreadsheet app.</p>
+    <div class="chips"><a class="btn" href="/api/backup" download>Download backup</a><button class="btn" data-act="csv">Download CSV</button></div></section>
+  <section class="panel"><h2>Password</h2><form class="settings" id="pass">
+    <label class="f">Current password<input name="current" type="password" autocomplete="current-password" required></label>
+    <label class="f">New password<input name="password" type="password" minlength="8" autocomplete="new-password" required><span class="hint">At least 8 characters</span></label>
+    <button class="btn wide">Change password</button></form></section>
+  <section class="panel sect"><p class="soft">Dayline ${esc(S.version)}</p><button class="btn" data-act="logout">Sign out</button></section>`;
+}
+async function downloadCsv() {
+  const { entries } = await api("GET", "entries");
+  // A leading ' stops spreadsheet apps from running text such as =1+1 as a formula.
+  const cell = (v) => { let s = String(v ?? ""); if (typeof v === "string" && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+  const rows = [["Date", "Activity", "Hours", "Note"], ...entries.map((e) => [iso(new Date(e.start * 1000)), activity(e.activity_id)?.name ?? "", +((e.end - e.start) / 3600).toFixed(4), e.note])];
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" }));
+  link.download = `dayline-${iso(today())}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+}
+
+/* ---------- dialogs ---------- */
+const dlg = $("#dialog");
+const outside = (e) => { const r = dlg.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+dlg.addEventListener("mousedown", (e) => { if (e.target === dlg && outside(e)) dlg.close(); });
+dlg.addEventListener("click", (e) => { if (e.target.closest("[data-x=cancel]")) dlg.close(); });
+function openForm(html, save) {
+  dlg.innerHTML = `<form class="stack">${html}</form>`;
+  const form = $("form", dlg);
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const b = $("[type=submit]", form); b.disabled = true;
+    try { await save(new FormData(form)); dlg.close(); await load(); }
+    catch (e) { $(".error", form).textContent = e.message; if (!(e instanceof Failure)) console.error(e); }
+    finally { b.disabled = false; }
+  };
+  if (!dlg.open) dlg.showModal();
+  return form;
+}
+const buttons = (save, remove) => `<p class="error" role="alert"></p><div class="actions">${remove ? `<button type="button" class="btn danger" data-x="remove">${remove}</button>` : ""}<button type="button" class="btn push" data-x="cancel">Cancel</button><button type="submit" class="btn primary">${save}</button></div>`;
+
+/** A day and a length become start and end times. Today's sessions end now; past days sit at noon. */
+function timesFor(day, seconds) {
+  const a = sec(day), start = +day === +today() ? Math.max(a, Math.floor(now()) - seconds) : sec(new Date(day.getFullYear(), day.getMonth(), day.getDate(), 12));
+  return { start, end: start + seconds };
+}
+async function logged(id, day, seconds, note) {
+  const { entry } = await api("POST", "entries", { activity_id: id, note, ...timesFor(day, seconds) });
+  toast(`Logged ${dur(seconds)} of ${activity(id).name}`, "Undo", () => act(async () => { await api("DELETE", `entries/${entry.id}`); await load(); }));
+}
+function logDialog(e = {}) {
+  const day = e.start ? iso(new Date(e.start * 1000)) : iso(today()), mins = e.start ? Math.max(1, Math.round((e.end - e.start) / 60)) : 0;
+  const pick = S.activities.filter((a) => !a.archived || a.id === e.activity_id);
+  const form = openForm(`<h2>${e.id ? "Edit session" : "Log time"}</h2>
+    <label class="f">Activity<select name="activity" required>${e.activity_id ? "" : '<option value="">Choose one</option>'}${pick.map((a) => `<option value="${a.id}" ${a.id === e.activity_id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>
+    <fieldset><legend>Time spent</legend><div class="spent"><label><input name="h" type="number" min="0" max="167" inputmode="numeric" placeholder="0" value="${Math.floor(mins / 60) || ""}">hours</label>
+      <label><input name="m" type="number" min="0" max="999" inputmode="numeric" placeholder="0" value="${mins % 60 || ""}">minutes</label></div>
+      <div class="chips">${[15, 30, 60].map((m) => `<button type="button" class="btn" data-m="${m}">+ ${dur(m * 60)}</button>`).join("")}</div></fieldset>
+    <label class="f">Day<input type="date" name="day" value="${day}" max="${iso(today())}" required></label>
+    <label class="f">Note, if you want one<input name="note" maxlength="1000" autocomplete="off" value="${esc(e.note)}"></label>
+    ${buttons(e.id ? "Save" : "Log time", e.id && "Delete")}`, async (f) => {
+    const m = (+f.get("h") || 0) * 60 + (+f.get("m") || 0), id = +f.get("activity"), d = f.get("day");
+    if (!m) throw new Failure("Enter how much time you spent.");
+    if (!e.id) return logged(id, fromIso(d), m * 60, f.get("note"));
+    const body = { activity_id: id, note: f.get("note") };
+    if (d !== day) Object.assign(body, timesFor(fromIso(d), m === mins ? e.end - e.start : m * 60));
+    else if (m !== mins) Object.assign(body, { start: e.start, end: e.start + m * 60 });
+    await api("PATCH", `entries/${e.id}`, body); toast("Session saved");
+  });
+  form.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-m]"); if (!b) return;
+    const m = (+form.h.value || 0) * 60 + (+form.m.value || 0) + +b.dataset.m;
+    form.h.value = Math.floor(m / 60) || ""; form.m.value = m % 60 || "";
+  });
+  (e.activity_id ? form.h : form.activity).focus();
+  $("[data-x=remove]", form)?.addEventListener("click", () => act(async () => {
+    await api("DELETE", `entries/${e.id}`); dlg.close(); await load();
+    toast("Session deleted", ...(e.activity_id ? ["Undo", () => act(async () => { await api("POST", "entries", { activity_id: e.activity_id, note: e.note, start: e.start, end: e.end }); await load(); })] : []));
+  }));
+}
+
+function activityDialog(a) {
+  const used = new Set(open().map((x) => x.color));
+  const c = a?.color ?? [1, 2, 3, 4, 5, 6, 7, 8].find((i) => !used.has(i)) ?? (S.activities.length % 8) + 1;
+  const names = ["Blue", "Orange", "Teal", "Yellow", "Pink", "Green", "Violet", "Red"];
+  const box = (k, l, hint, max) => `<label class="f">${l}<input name="${k}" type="number" min="0" max="${max}" step="any" inputmode="decimal" value="${a?.[k] || ""}"><span class="hint">${hint}</span></label>`;
+  const form = openForm(`<h2>${a ? "Edit activity" : "New activity"}</h2>
+    <label class="f">Name<input name="name" maxlength="80" required autocomplete="off" value="${esc(a?.name)}"></label>
+    <fieldset><legend>Color</legend><div class="swatches">${names.map((n, i) => `<label title="${n}"><input type="radio" name="color" value="${i + 1}" aria-label="${n}" ${i + 1 === c ? "checked" : ""}><span style="--c:var(--c${i + 1})"></span></label>`).join("")}</div></fieldset>
+    <div class="pair">${box("target_hours", "Total goal, in hours", "Optional, such as 100", 1000000)}${box("weekly_hours", "Weekly goal, in hours", "Optional, such as 3", 168)}</div>
+    ${box("base_hours", "Hours you've already put in", "Optional. Your count starts from here.", 1000000)}
+    ${a ? `<label class="check"><input type="checkbox" name="archived" ${a.archived ? "checked" : ""}>Archive: keep the hours, but take it off the main page</label>` : ""}
+    ${buttons(a ? "Save" : "Add activity", a && "Delete")}`, async (f) => {
+    const body = { name: f.get("name"), color: +f.get("color"), archived: !!f.get("archived") };
+    for (const k of ["target_hours", "weekly_hours", "base_hours"]) body[k] = +f.get(k) || null;
+    await (a ? api("PATCH", `activities/${a.id}`, body) : api("POST", "activities", body));
+    toast(a ? "Activity saved" : "Activity added");
+  });
+  form.name.focus();
+  const rm = $("[data-x=remove]", form); let sure = false;
+  rm?.addEventListener("click", () => {
+    if (!sure) {
+      sure = true; rm.textContent = "Delete for good";
+      $(".error", form).textContent = a.sessions || live(a.id) ? `This also deletes its ${a.sessions + (live(a.id) ? 1 : 0)} logged sessions, and can't be undone. Archiving keeps them.` : "This can't be undone.";
+      return;
+    }
+    act(async () => { await api("DELETE", `activities/${a.id}`, { sessions: a.sessions + (live(a.id) ? 1 : 0) }); dlg.close(); if (page() === "activity") location.hash = ""; await load(); toast("Activity deleted"); });
+  });
+}
+
+/* ---------- actions ---------- */
+let busy = false; // one at a time, so a double click can't log twice
+async function once(fn) { if (busy) return; busy = true; try { await act(fn); } finally { busy = false; } }
+const actions = {
+  log: (d) => logDialog({ activity_id: +d.id || (page() === "activity" && !activity(current())?.archived ? current() : undefined) }),
+  quick: (d) => once(async () => { await logged(+d.id, today(), d.m * 60, ""); await load(); }),
+  edit: (d) => { const e = [...S.entries, ...S.recent].find((x) => x.id === +d.id); if (e) logDialog(e); },
+  new: () => activityDialog(), change: (d) => activityDialog(activity(+d.id)),
+  start: (d) => once(async () => { await api("POST", "timer/start", { activity_id: +d.id }); await load(); }),
+  stop: () => once(async () => {
+    const { entry } = await api("POST", "timer/stop"); await load();
+    if (entry) toast(`Logged ${dur(entry.end - entry.start)} of ${activity(entry.activity_id)?.name ?? "time"}`, "Edit", () => logDialog(entry));
+  }),
+  discard: () => once(async () => { await api("DELETE", `entries/${S.running.id}`); await load(); toast("Timer discarded"); }),
+  all: () => { S.all = true; render(); },
+  csv: () => act(downloadCsv),
+  logout: () => act(async () => { await api("POST", "logout"); boot(); }),
+};
+$("#app").addEventListener("click", (e) => { const el = e.target.closest("[data-act]"); if (el) actions[el.dataset.act](el.dataset); });
+$("#app").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = e.target;
+  if (f.id === "pass") act(async () => { await api("POST", "password", Object.fromEntries(new FormData(f))); f.reset(); toast("Password changed. Other devices are signed out."); });
+});
+$("#app").addEventListener("change", (e) => {
+  const el = e.target;
+  if (el.dataset.set === "sort") { S.sort = el.value; try { localStorage.setItem("sort", el.value); } catch {} render(); }
+  if (el.closest("#prefs")) act(async () => { await api("PATCH", "settings", { [el.name]: el.name === "week_start" ? +el.value : el.value }); await load(); toast("Saved"); });
+});
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || dlg.open || !$("#view") || e.target.closest("input,select,textarea")) return;
+  if (e.key === "n" && open().length) { e.preventDefault(); actions.log({}); }
+});
+
+/* ---------- tooltip ---------- */
+const tip = $("#tip");
+function hideTip() { tip.hidden = true; }
+function showTip(el) {
+  const [head, line] = JSON.parse(el.dataset.tip);
+  tip.innerHTML = `<b>${esc(head)}</b><div class="soft">${esc(line)}</div>`;
+  tip.hidden = false;
+  const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
+  tip.style.left = `${Math.max(8, Math.min(innerWidth - t.width - 8, r.left + r.width / 2 - t.width / 2))}px`;
+  tip.style.top = `${r.top - t.height - 8 > 0 ? r.top - t.height - 8 : r.bottom + 8}px`;
+}
+for (const ev of ["pointerover", "focusin"]) document.addEventListener(ev, (e) => { const el = e.target.closest?.("[data-tip]"); el ? showTip(el) : hideTip(); });
+addEventListener("scroll", hideTip, { passive: true });
+
+/* ---------- running ---------- */
+let seenDay = "";
+function tick() {
+  if (!$("#view")) return;
+  const r = S.running, t = r && stopwatch(live());
+  if (r && $("#elapsed").textContent !== t) $("#elapsed").textContent = t;
+  document.title = r ? `${t} ${activity(r.activity_id)?.name ?? ""}` : "Dayline";
+  if (r) document.querySelectorAll(`[data-total="${r.activity_id}"]`).forEach((el) => { const a = activity(r.activity_id), [n, u] = hoursParts(total(a)); el.textContent = n; el.nextElementSibling.textContent = u; });
+  const d = iso(today());
+  if (seenDay && d !== seenDay && !dlg.open) { seenDay = d; act(load); }
+  seenDay ||= d;
+}
+setInterval(tick, 500);
+const sync = () => { if ($("#view") && !document.hidden && !dlg.open && !busy && page() !== "settings") load(false).catch(() => {}); };
+setInterval(sync, 20000);
+document.addEventListener("visibilitychange", sync);
+addEventListener("hashchange", () => { if ($("#view")) { S.all = false; scrollTo(0, 0); act(load); } });
+let width = innerWidth;
+addEventListener("resize", () => { if ((innerWidth < 600) !== (width < 600) && $("#view")) render(); width = innerWidth; });
+
+/* ---------- sign in ---------- */
+async function boot() {
+  dlg.close();
+  loadSeq++;
+  applyTheme();
+  let s;
+  try { s = await api("GET", "status"); }
+  catch (e) { $("#app").innerHTML = `<div class="gate"><form><div class="brand">${brand}</div><h1>Can't reach the server</h1><p class="soft" style="margin:8px 0 18px">Check that the Dayline container is running.</p><button class="btn primary">Try again</button></form></div>`; $("form").onsubmit = (ev) => { ev.preventDefault(); ev.stopPropagation(); boot(); }; return; }
+  if (s.authed) return act(load);
+  $("#app").innerHTML = `<div class="gate"><form class="stack" id="gate"><div class="brand">${brand}</div>
+    ${s.setup ? '<h1 class="sr">Sign in</h1>' : '<div><h1>Create your password</h1><p class="soft" style="margin-top:6px">This protects your hours. You\'ll use it on every device.</p></div>'}
+    <input type="text" name="username" value="dayline" autocomplete="username" hidden>
+    <label class="f">Password<input name="password" type="password" required ${s.setup ? "" : 'minlength="8"'} autocomplete="${s.setup ? "current" : "new"}-password" autofocus>${s.setup ? "" : '<span class="hint">At least 8 characters</span>'}</label>
+    <p class="error" role="alert"></p><button class="btn primary">${s.setup ? "Sign in" : "Create password"}</button></form></div>`;
+  $("#gate input[type=password]").focus();
+  $("#gate").onsubmit = async (ev) => {
+    ev.preventDefault(); ev.stopPropagation();
+    const f = ev.target, b = $("button", f); b.disabled = true;
+    try { await api("POST", s.setup ? "login" : "setup", { password: f.password.value }); await load(); }
+    catch (e) { const er = $(".error", f); if (er) er.textContent = e.message; b.disabled = false; }
+  };
+}
+boot();
