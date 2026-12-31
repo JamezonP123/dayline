@@ -106,10 +106,10 @@ async function load(force = true) {
   // The first load doesn't know which day the week starts on yet.
   const first = S.settings.week_start === undefined;
   S.offset = state.now - Date.now() / 1000;
-  const { settings, activities, running, recent, version } = state;
-  Object.assign(S, { settings, activities, running, recent, version, entries: list.entries });
+  const { settings, activities, running, recent, version, open } = state;
+  Object.assign(S, { settings, activities, running, recent, version, noPassword: open, entries: list.entries });
   if (first && settings.week_start !== 1) return load(force);
-  const seen = JSON.stringify([settings, activities, running, recent, list.entries]);
+  const seen = JSON.stringify([settings, activities, running, recent, open, list.entries]);
   if (force || seen !== lastSeen) { lastSeen = seen; applyTheme(); render(); }
 }
 function applyTheme() {
@@ -217,11 +217,17 @@ function settingsView() {
     <label class="f">Week starts on${sel("week_start", [[1, "Monday"], [0, "Sunday"], [6, "Saturday"]])}</label></form></section>
   <section class="panel"><h2>Your data</h2><p class="soft" style="margin:6px 0 16px;max-width:62ch">The backup is the whole database in one file, and the README explains how to restore it. The CSV opens in any spreadsheet app.</p>
     <div class="chips"><a class="btn" href="/api/backup" download>Download backup</a><button class="btn" data-act="csv">Download CSV</button></div></section>
-  <section class="panel"><h2>Password</h2><form class="settings" id="pass">
+  <section class="panel"><h2>Signing in</h2><form class="settings" id="access">
+    <p class="soft wide" style="max-width:62ch">${S.noPassword
+      ? "Dayline opens without a password on your home network. Anyone on that network can see, change or delete everything."
+      : "Dayline asks for your password. You can turn that off, so the address opens straight to your activities. Anyone on your home network could then see, change or delete everything."}</p>
+    <label class="f">Current password<input name="current" type="password" autocomplete="current-password" required></label>
+    <button class="btn wide">${S.noPassword ? "Ask for the password again" : "Open without a password"}</button></form></section>
+  <section class="panel"><h2>Change password</h2><form class="settings" id="pass">
     <label class="f">Current password<input name="current" type="password" autocomplete="current-password" required></label>
     <label class="f">New password<input name="password" type="password" minlength="8" autocomplete="new-password" required><span class="hint">At least 8 characters</span></label>
     <button class="btn wide">Change password</button></form></section>
-  <section class="panel sect"><p class="soft">Dayline ${esc(S.version)}</p><button class="btn" data-act="logout">Sign out</button></section>`;
+  <section class="panel sect"><p class="soft">Dayline ${esc(S.version)}</p>${S.noPassword ? "" : '<button class="btn" data-act="logout">Sign out</button>'}</section>`;
 }
 async function downloadCsv() {
   const { entries } = await api("GET", "entries");
@@ -346,6 +352,11 @@ $("#app").addEventListener("click", (e) => { const el = e.target.closest("[data-
 $("#app").addEventListener("submit", (e) => {
   e.preventDefault();
   const f = e.target;
+  if (f.id === "access") act(async () => {
+    const ask = !!S.noPassword;
+    await api("POST", "access", { ask_password: ask, current: f.current.value });
+    await load(); toast(ask ? "Dayline asks for the password again" : "Dayline now opens without a password");
+  });
   if (f.id === "pass") act(async () => { await api("POST", "password", Object.fromEntries(new FormData(f))); f.reset(); toast("Password changed. Other devices are signed out."); });
 });
 $("#app").addEventListener("change", (e) => {

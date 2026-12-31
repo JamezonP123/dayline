@@ -9,6 +9,7 @@ Environment: DAYLINE_HOST (0.0.0.0), DAYLINE_PORT (8080), DAYLINE_DATA (./data)
 import getpass
 import hashlib
 import hmac
+import ipaddress
 import json
 import mimetypes
 import os
@@ -24,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-VERSION = "2.0.1"
+VERSION = "2.1.0"
 STATIC = Path(__file__).resolve().parent / "static"
 DATA = Path(os.environ.get("DAYLINE_DATA", "data")).resolve()
 DB_PATH = DATA / "dayline.db"
@@ -129,6 +130,28 @@ def new_session(db):
     db.execute("DELETE FROM sessions WHERE expires<?", (now,))
     db.execute("INSERT INTO sessions VALUES(?,?)", (token_hash(token), now + SESSION_SECONDS))
     return token
+
+
+def is_open(db):
+    """True when the owner has turned the password off."""
+    return get_config(db, "open") == "1"
+
+
+def is_home_address(value):
+    """True for this machine, a home network or a Tailscale address."""
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return ip.is_private or ip in ipaddress.ip_network("100.64.0.0/10")
+
+
+def is_home_name(host):
+    """True for the kind of name used at home: an IP address, "dayline" or "dayline.local"."""
+    host = re.sub(r":\d+$", "", host.lower())
+    if is_home_address(host) or host == "localhost":
+        return True
+    return bool(re.fullmatch(r"[a-z][a-z0-9-]*(\.(local|lan|home|internal|home\.arpa))?", host))
 
 
 class LoginGuard:
@@ -236,7 +259,8 @@ def api_state(db, req):
         FROM projects p LEFT JOIN entries e ON e.project_id=p.id AND e.end IS NOT NULL
         GROUP BY p.id ORDER BY p.name COLLATE NOCASE""", span)
     recent = db.execute(f"SELECT {ENTRY} FROM entries WHERE end IS NOT NULL ORDER BY start DESC, id DESC LIMIT 12")
-    return {"now": time.time(), "version": VERSION, "settings": get_settings(db), "running": running(db),
+    return {"now": time.time(), "version": VERSION, "open": is_open(db),
+            "settings": get_settings(db), "running": running(db),
             "activities": [dict(r) for r in activities], "recent": [dict(r) for r in recent]}
 
 
@@ -363,6 +387,20 @@ def api_password(db, req):
     return {}
 
 
+def api_access(db, req):
+    """Turns the password on or off. Both directions need the current one."""
+    ask = req.body.get("ask_password")
+    if not isinstance(ask, bool):
+        raise ApiError(400, "Choose whether to ask for the password.")
+    current = req.body.get("current")
+    if not isinstance(current, str) or not guard.attempt(current, get_config(db, "password")):
+        raise ApiError(403, "The current password is wrong.")
+    set_config(db, "open", "0" if ask else "1")
+    if not req.signed_in(db):
+        req.set_cookie(new_session(db))  # so turning it back on doesn't lock this device out
+    return {}
+
+
 def api_logout(db, req):
     db.execute("DELETE FROM sessions WHERE token_hash=?", (token_hash(req.token()),))
     req.set_cookie("", 0)
@@ -394,6 +432,7 @@ ROUTES = [(m, re.compile(p), f) for m, p, f in [
     ("DELETE", r"/api/activities/(\d{1,15})", api_activity_delete),
     ("PATCH", r"/api/settings", api_settings),
     ("POST", r"/api/password", api_password),
+    ("POST", r"/api/access", api_access),
     ("POST", r"/api/logout", api_logout),
 ]]
 PUBLIC = {("GET", "/api/status"): api_status, ("POST", "/api/setup"): api_setup}
@@ -415,6 +454,19 @@ class Handler(BaseHTTPRequestHandler):
         return match.group(1) if match else ""
 
     def authed(self, db):
+        return self.signed_in(db) or (is_open(db) and self.from_home())
+
+    def from_home(self):
+        """With the password off, only visits that look like the home network get straight in.
+
+        Checking the name blocks other websites that point their own address at this server.
+        Checking the sender and proxy headers keeps the password on if it's put on the internet.
+        """
+        proxied = any(self.headers.get(h) for h in ("X-Forwarded-For", "X-Forwarded-Proto", "Forwarded", "Via"))
+        return (not proxied and is_home_address(self.client_address[0])
+                and is_home_name(self.headers.get("Host", "")))
+
+    def signed_in(self, db):
         return bool(db.execute("SELECT 1 FROM sessions WHERE token_hash=? AND expires>?",
                                (token_hash(self.token()), int(time.time()))).fetchone())
 
@@ -534,12 +586,15 @@ class Handler(BaseHTTPRequestHandler):
         with database() as db:
             if not self.authed(db):
                 raise ApiError(401, "Sign in to continue.")
+            signed_in = self.signed_in(db)
         with tempfile.TemporaryDirectory(dir=DATA) as folder:
             path = Path(folder) / "backup.db"
             source, copy = sqlite3.connect(DB_PATH), sqlite3.connect(path)
             try:
                 source.backup(copy)
                 copy.execute("DELETE FROM sessions")
+                if not signed_in:  # don't hand the scrambled password to a visitor
+                    copy.execute("DELETE FROM config WHERE key IN ('password','open')")
                 copy.commit()
                 copy.execute("PRAGMA journal_mode=DELETE")
                 copy.execute("VACUUM")
