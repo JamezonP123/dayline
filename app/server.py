@@ -21,11 +21,12 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 STATIC = Path(__file__).resolve().parent / "static"
 DATA = Path(os.environ.get("DAYLINE_DATA", "data")).resolve()
 DB_PATH = DATA / "dayline.db"
@@ -87,6 +88,8 @@ def init_db():
     for column in ("target_hours", "weekly_hours", "base_hours"):
         if column not in have:
             con.execute(f"ALTER TABLE projects ADD COLUMN {column} REAL")
+    if "target_date" not in have:
+        con.execute("ALTER TABLE projects ADD COLUMN target_date TEXT")
     con.commit()
     con.close()
 
@@ -251,7 +254,7 @@ def query_int(req, key):
 def api_state(db, req):
     """`week` and `fortnight` are the browser's own starting moments, so its time zone decides."""
     span = {"week": query_int(req, "week"), "fortnight": query_int(req, "fortnight")}
-    activities = db.execute("""SELECT p.id, p.name, p.color, p.archived, p.target_hours, p.weekly_hours,
+    activities = db.execute("""SELECT p.id, p.name, p.color, p.archived, p.target_hours, p.target_date, p.weekly_hours,
           COALESCE(p.base_hours,0) AS base_hours, COUNT(e.id) AS sessions, MAX(e.start) AS last,
           COALESCE(SUM(e.end-e.start),0) AS logged,
           COALESCE(SUM(CASE WHEN e.start>=:week THEN e.end-e.start END),0) AS week,
@@ -338,22 +341,32 @@ def activity_fields(body, item):
                              ("base_hours", "Hours already put in", 1_000_000)):
         if key in body:
             item[key] = None if body[key] is None else number(body[key], label, 0, high, integer=False)
+    if "target_date" in body:
+        value = body["target_date"]
+        try:
+            # Checked by hand first: some Python versions accept other ways of writing a date.
+            ok = value is None or (re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) and date.fromisoformat(value))
+        except (TypeError, ValueError):
+            ok = False
+        if not ok:
+            raise ApiError(400, "Finish by must be a date.")
+        item["target_date"] = value
     if "archived" in body:
         item["archived"] = 1 if body["archived"] else 0
     return item
 
 
 def api_activity_create(db, req):
-    item = activity_fields(req.body, {"color": 1, "target_hours": None, "weekly_hours": None,
+    item = activity_fields(req.body, {"color": 1, "target_hours": None, "target_date": None, "weekly_hours": None,
                                       "base_hours": None, "archived": 0})
-    cur = db.execute("INSERT INTO projects(name,color,target_hours,weekly_hours,base_hours,archived)"
-                     " VALUES(:name,:color,:target_hours,:weekly_hours,:base_hours,:archived)", item)
+    cur = db.execute("INSERT INTO projects(name,color,target_hours,target_date,weekly_hours,base_hours,archived)"
+                     " VALUES(:name,:color,:target_hours,:target_date,:weekly_hours,:base_hours,:archived)", item)
     return {"id": cur.lastrowid}
 
 
 def api_activity_update(db, req, item_id):
     item = activity_fields(req.body, find_activity(db, item_id))
-    db.execute("UPDATE projects SET name=:name,color=:color,target_hours=:target_hours,"
+    db.execute("UPDATE projects SET name=:name,color=:color,target_hours=:target_hours,target_date=:target_date,"
                "weekly_hours=:weekly_hours,base_hours=:base_hours,archived=:archived WHERE id=:id", item)
     return {"id": item_id}
 

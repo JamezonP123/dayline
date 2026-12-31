@@ -194,6 +194,7 @@ function activityView() {
   ${a.archived ? "" : `<div class="logbar"><span>Log time for today</span>${[15, 30, 60, 120].map((m) => `<button class="btn" data-act="quick" data-id="${a.id}" data-m="${m}" data-key="q${m}">+ ${dur(m * 60)}</button>`).join("")}
     <button class="btn" data-act="log" data-id="${a.id}" data-key="other">Other amount or day</button>
     ${live(a.id) ? "" : `<button class="btn" data-act="start" data-id="${a.id}" data-key="start">${svg("play")}Start a timer</button>`}</div>`}
+  ${a.target_hours > 0 && !a.archived && !g.done ? outlook(a) : ""}
   <section class="panel"><dl class="sums">
     <div><dt>This week</dt><dd>${dur(weekSum)}${a.weekly_hours ? `<small> of ${dur(a.weekly_hours * 3600)}</small>` : ""}</dd></div>
     <div><dt>Past two weeks</dt><dd>${dur(a.fortnight + live(a.id))}</dd></div>
@@ -204,6 +205,29 @@ function activityView() {
   ${a.sessions ? calendar(S.entries, false, a.id) : ""}
   <section class="panel log"><h2>Sessions</h2>${shown.length ? sessions(shown) : `<p class="soft" style="margin-top:6px">Nothing logged yet. Add your first session above.</p>`}
     ${S.entries.length > shown.length ? `<button class="link" data-act="all">Show all ${S.entries.length} sessions</button>` : ""}</section>`;
+}
+
+/** When the goal will be reached at the current pace, and what it takes to finish by a chosen date. */
+function outlook(a) {
+  const left = Math.max(0, (a.target_hours - a.base_hours) * 3600 - a.logged), by = a.target_date ? fromIso(a.target_date) : null;
+  const f = forecast(S.entries, left, today(), by), goal = `${num(a.target_hours)} hours`;
+  const day = (d) => date(d, { month: "long", day: "numeric", ...(d.getFullYear() !== today().getFullYear() && { year: "numeric" }) });
+  const pace = `${dur(f.perWeek)} a week, your pace ${f.isNew ? "since you started" : "over the past four weeks"}`;
+  const [head, line] = {
+    ok: () => [`${goal} by ${day(f.date)}`, `At ${pace}.`],
+    far: () => [`${goal} is more than ten years away`, `At ${pace}. A little more each week makes a big difference.`],
+    idle: () => ["No forecast right now", "Nothing has been logged in the past four weeks. Log a few sessions and a date will appear here."],
+    early: () => ["No forecast yet", "It needs at least three sessions, spread over a week or more, to work out your pace."],
+  }[f.status]();
+  let plan = "";
+  if (by && f.daysLeft <= 0) plan = `The day you wanted to finish by, ${day(by)}, has passed. You can pick a new one in Edit activity.`;
+  else if (by && f.daysLeft < 7) plan = `To finish by ${day(by)}, you need ${dur(left)} in the next ${f.daysLeft === 1 ? "day" : `${f.daysLeft} days`}.`;
+  else if (by) {
+    plan = `To finish by ${day(by)}, you need ${dur(f.needed)} a week.`;
+    const gap = f.needed - f.perWeek;
+    if (f.status === "ok" || f.status === "far") plan += gap <= 0 ? " You're on track." : ` That's ${dur(gap)} more than now.`;
+  }
+  return `<section class="panel outlook"><h2>${head}</h2><p>${line}</p>${plan ? `<p>${plan}</p>` : ""}</section>`;
 }
 
 /* A year of days. The square in each day grows with the time spent, so it doesn't rely on color. */
@@ -368,11 +392,12 @@ function activityDialog(a) {
   const form = openForm(`<h2>${a ? "Edit activity" : "New activity"}</h2>
     <label class="f">Name<input name="name" maxlength="80" required autocomplete="off" value="${esc(a?.name)}"></label>
     <fieldset><legend>Color</legend><div class="swatches">${names.map((n, i) => `<label title="${n}"><input type="radio" name="color" value="${i + 1}" aria-label="${n}" ${i + 1 === c ? "checked" : ""}><span style="--c:var(--c${i + 1})"></span></label>`).join("")}</div></fieldset>
-    <div class="pair">${box("target_hours", "Total goal, in hours", "Optional, such as 100", 1000000)}${box("weekly_hours", "Weekly goal, in hours", "Optional, such as 3", 168)}</div>
-    ${box("base_hours", "Hours you've already put in", "Optional. Your count starts from here.", 1000000)}
+    <div class="pair">${box("target_hours", "Total hours goal", "Optional, such as 100", 1000000)}
+      <label class="f">Finish by<input name="target_date" type="date" value="${esc(a?.target_date)}"><span class="hint">Optional, for a total goal</span></label></div>
+    <div class="pair">${box("weekly_hours", "Weekly hours goal", "Optional, such as 3", 168)}${box("base_hours", "Hours already put in", "Optional, before Dayline", 1000000)}</div>
     ${a ? `<label class="check"><input type="checkbox" name="archived" ${a.archived ? "checked" : ""}>Archive: keep the hours, but take it off the main page</label>` : ""}
     ${buttons(a ? "Save" : "Add activity", a && "Delete")}`, async (f) => {
-    const body = { name: f.get("name"), color: +f.get("color"), archived: !!f.get("archived") };
+    const body = { name: f.get("name"), color: +f.get("color"), archived: !!f.get("archived"), target_date: f.get("target_date") || null };
     for (const k of ["target_hours", "weekly_hours", "base_hours"]) body[k] = +f.get(k) || null;
     await (a ? api("PATCH", `activities/${a.id}`, body) : api("POST", "activities", body));
     toast(a ? "Activity saved" : "Activity added");
