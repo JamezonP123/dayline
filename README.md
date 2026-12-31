@@ -37,6 +37,7 @@ If the container uses DHCP, reserve its address in your router so the link keeps
 - **Milestones:** each activity marks 10, 25, 50, 100 hours and beyond, plus your own goal, with the date you reached each one.
 - **Calendar:** a year of days, for everything together and for each activity. The square in each day grows with the time you spent. Select a day to see its sessions.
 - **Weekly summary:** each week's total, weekly goals, milestones, days and activities, compared with the week before. The main page tells you when a new one is ready.
+- **Year in review:** the year's total, top activities, months, biggest week, longest streak and milestones, with a picture you can save. You choose which activities appear in it.
 - **Timer:** if you'd rather not add it up yourself, start a timer from the activity's page. It keeps running with the browser closed.
 - **Keyboard:** `N` logs time.
 - **On your phone:** open the same address and add it to your home screen.
