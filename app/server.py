@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-VERSION = "2.5.0"
+VERSION = "2.6.0"
 STATIC = Path(__file__).resolve().parent / "static"
 DATA = Path(os.environ.get("DAYLINE_DATA", "data")).resolve()
 DB_PATH = DATA / "dayline.db"
@@ -36,7 +36,7 @@ PORT = int(os.environ.get("DAYLINE_PORT", "8080"))
 SESSION_SECONDS = 90 * 86400
 MAX_BODY = 64 * 1024
 MAX_TIME = 32503680000  # year 3000
-DEFAULTS = {"week_start": 1, "theme": "auto"}
+DEFAULTS = {"week_start": 1, "theme": "auto", "seen_week": ""}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS config (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -445,6 +445,10 @@ def api_settings(db, req):
             if b[key] not in allowed:
                 raise ApiError(400, f"{key} isn't one of the choices.")
             s[key] = b[key]
+    if "seen_week" in b:  # the newest weekly summary that has been opened, so every device knows
+        if not isinstance(b["seen_week"], str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", b["seen_week"]):
+            raise ApiError(400, "seen_week must be a date.")
+        s["seen_week"] = b["seen_week"]
     set_config(db, "settings", json.dumps(s))
     return {"settings": s}
 

@@ -2,7 +2,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const ICON = {
-  back: '<path d="M15 5l-7 7 7 7"/>', play: '<path d="M7 4.5v15l12-7.5z"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>', play: '<path d="M7 4.5v15l12-7.5z"/>', next: '<path d="M9 5l7 7-7 7"/>', tick: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', plus: '<path d="M12 5v14M5 12h14"/>',
 };
 const svg = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 
@@ -94,14 +94,21 @@ function toast(message, label, fn) {
 }
 
 /* ---------- loading ---------- */
-const page = () => location.hash === "#settings" ? "settings" : /^#activity\/\d+$/.test(location.hash) ? "activity" : "home";
+const page = () => location.hash === "#settings" ? "settings" : /^#activity\/\d+$/.test(location.hash) ? "activity" : /^#week(\/\d{4}-\d{2}-\d{2})?$/.test(location.hash) ? "week" : "home";
 const current = () => +location.hash.split("/")[1];
+/** First day of the week in the address, or of this week. A week that hasn't started yet shows this one. */
+const shownWeek = () => {
+  const day = location.hash.split("/")[1], now = weekOf(today()), week = day ? weekOf(fromIso(day)) : now;
+  return week < now ? week : now;
+};
+const lastWeek = () => addDays(weekOf(today()), -7);
+const weekName = (w) => { const e = addDays(w, 6); return `${date(w, { month: "short", day: "numeric" })} to ${date(e, { ...(e.getMonth() !== w.getMonth() && { month: "short" }), day: "numeric" })}`; };
 let loadSeq = 0, lastSeen = "";
 async function load(force = true) {
   const seq = ++loadSeq, id = page() === "activity" ? current() : null;
   const [state, list] = await Promise.all([
     api("GET", `state?week=${sec(weekOf(today()))}&fortnight=${sec(addDays(today(), -13))}`),
-    id ? api("GET", `entries?activity=${id}`) : { entries: [] },
+    id ? api("GET", `entries?activity=${id}`) : page() === "week" ? api("GET", "entries") : { entries: [] },
   ]);
   if (seq !== loadSeq) return;
   // The first load doesn't know which day the week starts on yet.
@@ -117,8 +124,16 @@ async function load(force = true) {
     if (seq !== loadSeq) return;
     S.year = year.entries; S.yearKey = yearKey;
   }
+  if (page() === "week" && +shownWeek() === +lastWeek()) markSeen();
   const seen = JSON.stringify([settings, activities, running, recent, open, list.entries]);
   if (force || seen !== lastSeen) { lastSeen = seen; applyTheme(); render(); }
+}
+/** Remembers that the latest summary was opened, which takes its card off the main page on every device. */
+function markSeen() {
+  const week = iso(lastWeek());
+  if (S.settings.seen_week === week) return;
+  S.settings.seen_week = week;
+  api("PATCH", "settings", { seen_week: week }).catch(() => {}); // it will be marked next time instead
 }
 function applyTheme() {
   let t = S.settings.theme;
@@ -145,7 +160,7 @@ function render() {
   $("#timer").innerHTML = r ? `<div class="timer"><a class="what" href="#activity/${r.activity_id}">${esc(activity(r.activity_id)?.name ?? "Timer running")}${partName(r) ? `, ${esc(partName(r))}` : ""}</a>
     <span class="clock num" id="elapsed"></span><button class="since" data-act="discard">Discard</button><button class="go" data-act="stop">Stop and log</button></div>` : "";
   const active = document.activeElement?.closest?.("#view [data-key]")?.dataset.key;
-  $("#view").innerHTML = { home: homeView, activity: activityView, settings: settingsView }[page()]();
+  $("#view").innerHTML = { home: homeView, activity: activityView, week: weekView, settings: settingsView }[page()]();
   const grid = $(".cal-scroll"); // starts at the newest weeks when it's too wide for the screen
   if (grid) grid.scrollLeft = S.scroll ?? grid.scrollWidth;
   if (active) $(`#view [data-key="${CSS.escape(active)}"]`)?.focus({ preventScroll: true });
@@ -161,8 +176,10 @@ function homeView() {
   list.sort((x, y) => S.sort === "hours" ? total(y) - total(x) : S.sort === "name" ? 0 : (live(y.id) ? Infinity : y.last ?? 0) - (live(x.id) ? Infinity : x.last ?? 0) || y.id - x.id);
   const week = list.reduce((s, a) => s + a.week, 0) + (S.running?.start >= sec(weekOf(today())) ? live() : 0);
   return `<div class="pagehead"><h1>${week ? `${hours(week)} this week` : "Nothing logged yet this week"}</h1>
+      <a class="link" href="#week" data-key="week">Weekly summary</a>
       ${list.length > 1 ? `<label><span class="sr">Order</span><select data-set="sort" data-key="sort">${Object.entries(SORTS).map(([k, l]) => `<option value="${k}" ${k === S.sort ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
       <button class="btn" data-act="new" data-key="new">New activity</button></div>
+    ${summaryCard()}
     <div class="shelf">${list.map(tile).join("")}</div>
     ${S.recent.length ? calendar(S.year, true) : ""}
     ${S.recent.length ? `<section class="panel log"><h2>Recent sessions</h2>${sessions(S.recent, true)}</section>` : ""}
@@ -274,6 +291,44 @@ function medals(a) {
   return `<ul class="medals" style="--c:${color(a.id)}">${milestones(S.entries, a.base_hours, a.target_hours).map((m) =>
     `<li class="${m.reached ? "got" : ""}"><b class="num">${num(m.hours)}</b><span>${m.goal ? "hours, your goal" : "hours"}</span>
       <span class="at">${!m.reached ? `${hours(m.hours * 3600 - have)} to go` : m.at === null ? "Before Dayline" : `Reached ${when(m.at).replace(/^(Today|Yesterday)$/, (x) => x.toLowerCase())}`}</span></li>`).join("")}</ul>`;
+}
+
+const change = (now, before) => {
+  const by = now - before;
+  return Math.abs(by) < 60 ? "the same as" : `${dur(Math.abs(by))} ${by > 0 ? "more" : "less"} than`;
+};
+/** Shown on the main page from the first day of a new week until the summary is opened or dismissed. */
+function summaryCard() {
+  const w = lastWeek(), from = sec(w), to = sec(addDays(w, 7));
+  const spent = S.year.reduce((s, e) => s + (e.start >= from && e.start < to ? e.end - e.start : 0), 0);
+  if (!spent || S.settings.seen_week >= iso(w)) return "";
+  return `<section class="ready"><p><b>Your summary for ${weekName(w)} is ready.</b> You logged ${hours(spent)}.</p>
+    <a class="btn primary" href="#week/${iso(w)}">See the summary</a><button class="link" data-act="seen">Dismiss</button></section>`;
+}
+
+function weekView() {
+  const w = shownWeek(), running = +w === +weekOf(today()), s = weeklySummary(S.entries, S.activities, w, milestones);
+  const first = S.entries.length ? weekOf(new Date(S.entries.at(-1).start * 1000)) : w; // entries come newest first
+  const go = (n, label, icon, off) => off ? `<span class="step off">${svg(icon)}</span>` : `<a class="step" href="#week/${iso(addDays(w, n))}" data-key="w${n}" aria-label="${label}" title="${label}">${svg(icon)}</a>`;
+  const top = `<a class="crumb" href="#" data-key="back">${svg("back")}All activities</a>
+    <div class="pagehead" style="margin-top:0"><h1>${running ? "This week" : +w === +lastWeek() ? "Last week" : "Week"}, ${weekName(w)}${w.getFullYear() === today().getFullYear() ? "" : `, ${w.getFullYear()}`}</h1>
+      ${go(-7, "The week before", "back", w <= first)}${go(7, "The week after", "next", running)}</div>`;
+  if (!s.total && !s.goals.length) return `${top}<section class="panel"><p>Nothing ${running ? "has been logged yet this week" : "was logged this week"}.</p></section>`;
+  const [n, u] = hoursParts(s.total), before = running ? "Last week" : "The week before";
+  const compare = running ? (s.previous ? `So far. Last week's total was ${dur(s.previous)}.` : "So far. Nothing was logged last week.")
+    : s.previous ? `That's ${change(s.total, s.previous)} the week before.` : "Nothing was logged the week before.";
+  const max = Math.max(3600, ...s.days.map((d) => d.seconds)) * 1.12, most = Math.max(...s.rows.map((r) => r.seconds));
+  const name = (id) => esc(activity(id)?.name ?? "No activity"), link = (id) => activity(id) ? `<a href="#activity/${id}">${name(id)}</a>` : name(id);
+  return `${top}
+  <section class="banner" style="--c:var(--accent)"><p class="big" style="margin-top:0"><b class="num">${n}</b> <span>${u}</span></p>
+    <p>${compare}${s.sessions ? ` ${s.sessions} session${s.sessions === 1 ? "" : "s"}${s.best ? `, and ${date(s.best.date, { weekday: "long" })} was the busiest day` : ""}.` : ""}</p></section>
+  ${s.reached.length ? `<section class="panel log"><h2>Milestones reached</h2><ul class="medals">${s.reached.map((m) => `<li class="got" style="--c:${color(m.id)}"><b class="num">${num(m.hours)}</b><span>${m.goal ? "hours, your goal" : "hours"}</span><span class="at">${name(m.id)}, ${date(new Date(m.at * 1000), { weekday: "long" })}</span></li>`).join("")}</ul></section>` : ""}
+  ${s.goals.length ? `<section class="panel log"><h2>Weekly goals</h2><ul class="split goals">${s.goals.map((g) => `<li style="--c:${color(g.id)}"><span>${link(g.id)}</span>
+    <span class="fill"><i style="width:${Math.min(100, (g.seconds / g.goal) * 100)}%"></i></span><span><b class="num">${dur(g.seconds)}</b> of ${dur(g.goal)}</span><span>${g.met ? `${svg("tick")}Reached` : `${dur(g.goal - g.seconds)} ${running ? "to go" : "short"}`}</span></li>`).join("")}</ul></section>` : ""}
+  ${s.total ? `<section class="panel log"><h2>Each day</h2><div class="plot" style="--c:var(--accent)">${s.days.map((d) => `<div class="col" role="img" aria-label="${date(d.date, { weekday: "long" })}: ${dur(d.seconds)}">${d.seconds ? `<span>${dur(d.seconds)}</span>` : ""}<i style="height:${(d.seconds / max) * 100}%"></i></div>`).join("")}</div>
+    <div class="xaxis" aria-hidden="true">${s.days.map((d) => `<span>${date(d.date, { weekday: "short" })}</span>`).join("")}</div></section>
+  <section class="panel log"><h2>Each activity</h2><ul class="split weekly">${s.rows.map((r) => `<li style="--c:${color(r.id)}"><span>${link(r.id)}</span>
+    <span class="bar"><i style="width:${(r.seconds / most) * 100}%"></i></span><b class="num">${dur(r.seconds)}</b><span class="soft">${before}: ${dur(r.previous)}</span></li>`).join("")}</ul></section>` : ""}`;
 }
 
 function weeksChart(a) {
@@ -464,6 +519,7 @@ const actions = {
     if (entry) toast(`Logged ${dur(entry.end - entry.start)} of ${activity(entry.activity_id)?.name ?? "time"}`, "Edit", () => logDialog(entry));
   }),
   discard: () => once(async () => { await api("DELETE", `entries/${S.running.id}`); await load(); toast("Timer discarded"); }),
+  seen: () => { markSeen(); render(); },
   part: (d) => { S.part = +d.id || null; render(); },
   only: (d) => {
     const id = d.id === undefined ? undefined : d.id === "other" ? null : +d.id;

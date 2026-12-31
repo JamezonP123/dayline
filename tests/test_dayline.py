@@ -122,6 +122,14 @@ class DaylineTest(unittest.TestCase):
         self.assertIsNone(self.call("GET", "/api/entries")[1]["entries"][0]["part_id"])
         self.assertEqual(self.call("DELETE", path, {"sessions": 1})[0], 200)
 
+    def test_opening_a_weekly_summary_is_remembered(self):
+        self.sign_in()
+        self.assertEqual(self.call("PATCH", "/api/settings", {"seen_week": "2026-12-21"})[0], 200)
+        self.assertEqual(self.call("PATCH", "/api/settings", {"seen_week": "last week"})[0], 400)
+        self.call("PATCH", "/api/settings", {"theme": "dark"})
+        _, state = self.call("GET", "/api/state?week=0&fortnight=0")
+        self.assertEqual(state["settings"]["seen_week"], "2026-12-21")
+
     def set_ask_password(self, ask, password="test password"):
         status, _ = self.call("POST", "/api/access", {"ask_password": ask, "current": password})
         return status
