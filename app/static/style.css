@@ -156,6 +156,7 @@ fieldset .chips{margin-top:10px}
 .left button b{font-weight:600;margin-left:9px;white-space:nowrap}
 .left .done{background:none;box-shadow:inset 0 0 0 1px var(--line);color:var(--soft)}.left .done b{font-weight:400;margin-left:5px}
 .left svg{width:17px;height:17px;flex:none;margin-right:6px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.words{padding:26px 28px 10px;font-size:20px;line-height:1.55}.words p{max-width:64ch;overflow-wrap:anywhere;text-wrap:pretty}.words p+p{margin-top:12px}
 .ready{display:flex;align-items:center;gap:10px 20px;flex-wrap:wrap;background:var(--surface);border-radius:14px;padding:14px 20px;margin-bottom:14px}
 .ready p{margin-right:auto}.ready b{font-weight:600}
 .step{display:grid;place-items:center;width:42px;height:42px;border-radius:9px;color:var(--ink)}
@@ -239,6 +240,7 @@ legend{font-weight:500;font-size:15px;padding:0}
   .timer{flex-wrap:wrap;gap:8px 16px;padding:14px 16px}.timer .what{width:100%}.timer .clock{margin-right:auto}
   .shelf{grid-template-columns:minmax(0,1fr);gap:12px}
   .tile h2{min-height:0}.big{margin:8px 0 8px}
+  .words{padding:20px 4px 6px;font-size:18px}
   .banner{padding:20px 18px}.panel{padding:18px 16px}.welcome{padding:28px 20px}
   .logbar span{width:100%}
   .rows li{grid-template-columns:1fr auto;gap:0 12px;padding:10px 0}

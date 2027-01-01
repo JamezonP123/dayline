@@ -331,7 +331,8 @@ function weekView() {
   const top = `<a class="crumb" href="#" data-key="back">${svg("back")}All activities</a>
     <div class="pagehead" style="margin-top:0"><h1>${running ? "This week" : +w === +lastWeek() ? "Last week" : "Week"}, ${weekName(w)}${w.getFullYear() === today().getFullYear() ? "" : `, ${w.getFullYear()}`}</h1>
       ${go(-7, "The week before", "back", w <= first)}${go(7, "The week after", "next", running)}</div>`;
-  if (!s.total && !s.goals.length) return `${top}<section class="panel"><p>Nothing ${running ? "has been logged yet this week" : "was logged this week"}.</p></section>`;
+  const words = `<section class="words"><p>${esc(weekInWords(s, { entries: S.entries, activities: S.activities, start: w, running, hours }).join(" "))}</p></section>`;
+  if (!s.total && !s.goals.length) return `${top}${words}`;
   const [n, u] = hoursParts(s.total), before = running ? "Last week" : "The week before";
   const compare = running ? (s.previous ? `So far. Last week's total was ${dur(s.previous)}.` : "So far. Nothing was logged last week.")
     : s.previous ? `That's ${change(s.total, s.previous)} the week before.` : "Nothing was logged the week before.";
@@ -340,6 +341,7 @@ function weekView() {
   return `${top}
   <section class="banner" style="--c:var(--accent)"><p class="big" style="margin-top:0"><b class="num">${n}</b> <span>${u}</span></p>
     <p>${compare}${s.sessions ? ` ${s.sessions} session${s.sessions === 1 ? "" : "s"}${s.best ? `, and ${date(s.best.date, { weekday: "long" })} was the busiest day` : ""}.` : ""}</p></section>
+  ${words}
   ${s.reached.length ? `<section class="panel log"><h2>Milestones reached</h2><ul class="medals">${s.reached.map((m) => `<li class="got" style="--c:${color(m.id)}"><b class="num">${num(m.hours)}</b><span>${m.goal ? "hours, your goal" : "hours"}</span><span class="at">${name(m.id)}, ${date(new Date(m.at * 1000), { weekday: "long" })}</span></li>`).join("")}</ul></section>` : ""}
   ${s.goals.length ? `<section class="panel log"><h2>Weekly goals</h2><ul class="split goals">${s.goals.map((g) => `<li style="--c:${color(g.id)}"><span>${link(g.id)}</span>
     <span class="fill"><i style="width:${Math.min(100, (g.seconds / g.goal) * 100)}%"></i></span><span><b class="num">${dur(g.seconds)}</b> of ${dur(g.goal)}</span><span>${g.met ? `${svg("tick")}Reached` : `${dur(g.goal - g.seconds)} ${running ? "to go" : "short"}`}</span></li>`).join("")}</ul></section>` : ""}
@@ -371,6 +373,7 @@ function yearView() {
   return `${top}
   <section class="banner" style="--c:var(--accent)"><p class="big" style="margin-top:0"><b class="num">${n}</b> <span>${u}</span></p>
     <p>Across ${r.rows.length === 1 ? "one activity" : `${r.rows.length} activities`}, on ${days(r.active)}.${r.previous ? ` ${running ? `In all of ${y - 1}, it was ${hours(r.previous)}.` : `That's ${change(r.total, r.previous)} ${y - 1}.`}` : ""}</p></section>
+  <section class="words">${yearInWords(r, { entries: S.entries, activities: S.activities, year: y, running, hours, month: (m) => month(m, "long") }).map((p) => `<p>${esc(p.join(" "))}</p>`).join("")}</section>
   <section class="panel"><dl class="sums">
     <div><dt>Biggest week</dt><dd>${dur(r.bestWeek.seconds)}</dd><dd class="when">Week of ${shortDay(r.bestWeek.start)}</dd></div>
     <div><dt>Busiest day</dt><dd>${dur(r.bestDay.seconds)}</dd><dd class="when">${date(r.bestDay.date, { weekday: "long", month: "short", day: "numeric" })}</dd></div>
