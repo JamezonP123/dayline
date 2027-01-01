@@ -6,7 +6,7 @@ const ICON = {
 };
 const svg = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 
-const S = { settings: {}, activities: [], running: null, recent: [], entries: [], year: [], yearKey: "", day: null, hide: new Set(), scroll: null, long: false, after: null, part: null, only: undefined, offset: 0, sort: "recent", all: false, offline: false };
+const S = { settings: {}, activities: [], running: null, recent: [], entries: [], year: [], yearKey: "", starts: [], startsKey: "", day: null, hide: new Set(), scroll: null, long: false, after: null, part: null, only: undefined, offset: 0, sort: "recent", all: false, offline: false };
 try { S.sort = localStorage.getItem("sort") || "recent"; } catch {}
 
 /* ---------- time ---------- */
@@ -118,6 +118,12 @@ async function load(force = true) {
   const { settings, activities, running, recent, version, open } = state;
   Object.assign(S, { settings, activities, running, recent, version, noPassword: open, entries: list.entries });
   if (first && settings.week_start !== 1) return load(force);
+  const startsKey = JSON.stringify([activities.map((a) => [a.id, a.sessions]), recent]);
+  if (force || startsKey !== S.startsKey) {
+    const { starts } = await api("GET", "days");
+    if (seq !== loadSeq) return;
+    S.starts = starts; S.startsKey = startsKey;
+  }
   // The main page's calendar needs a year of sessions, so it's only fetched when something has changed.
   const yearKey = JSON.stringify([activities, recent, dayKey(today())]);
   if (page() === "home" && (force || yearKey !== S.yearKey)) {
@@ -197,6 +203,7 @@ function homeView() {
       ${list.length > 1 ? `<label><span class="sr">Order</span><select data-set="sort" data-key="sort">${Object.entries(SORTS).map(([k, l]) => `<option value="${k}" ${k === S.sort ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
       <button class="btn" data-act="new" data-key="new">New activity</button></div>
     ${summaryCard()}
+    ${streakCard()}
     ${weekPlan()}
     <div class="shelf">${list.map(tile).join("")}</div>
     ${S.recent.length ? calendar(S.year, true) : ""}
@@ -240,6 +247,7 @@ function activityView() {
     <div><dt>This week</dt><dd>${dur(weekSum)}${a.weekly_hours ? `<small> of ${dur(a.weekly_hours * 3600)}</small>` : ""}</dd></div>
     <div><dt>Past two weeks</dt><dd>${dur(a.fortnight + live(a.id))}</dd></div>
     <div><dt>Sessions</dt><dd>${num(a.sessions)}</dd></div>
+    ${a.sessions ? ((s) => `<div><dt>Streak</dt><dd>${days(s.current)}</dd><dd class="when">Best: ${days(s.best)}</dd></div>`)(streak(S.entries.map((e) => e.start))) : ""}
     ${a.sessions ? `<div><dt>Average session</dt><dd>${dur(a.logged / a.sessions)}</dd></div>` : ""}</dl>
     ${a.sessions ? weeksChart(a) : ""}</section>
   ${a.parts.length && a.sessions ? split(a) : ""}
@@ -315,6 +323,17 @@ const change = (now, before) => {
   const by = now - before;
   return Math.abs(by) < 60 ? "the same as" : `${dur(Math.abs(by))} ${by > 0 ? "more" : "less"} than`;
 };
+const streak = (starts = S.starts) => streaks(starts, today(), S.settings.week_start);
+/** Days in a row with anything logged, and how this week looks. */
+function streakCard() {
+  if (!S.starts.length) return "";
+  const s = streak(), best = s.best > s.current ? ` Your best is ${days(s.best)}.` : s.current > 1 && s.today ? " That's your best yet!" : "";
+  const line = s.today ? `Today's done.${best}` : s.current ? `Log anything today to keep it going.${best}` : `Log anything today to start one.${best}`;
+  const said = { done: "logged", missed: "nothing logged", today: "nothing logged yet", ahead: "still to come" };
+  return `<section class="streak ${s.today ? "lit" : ""}" aria-label="Streak"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c.6 3.6 6.5 6.3 6.5 12.2A6.5 6.8 0 0 1 12 21.5a6.5 6.8 0 0 1-6.5-7.3c0-2.700 1.400-4.600 2.700-6 .3 1.700 1 2.700 1.900 3.200C9.800 8 10.200 4.600 12 2z"/></svg>
+    <p><b>${s.current ? `${s.current} day streak` : "Ready for a new streak"}</b><span>${line}</span></p>
+    <ol>${s.week.map((d) => `<li class="${d.state}"><span aria-hidden="true">${date(d.date, { weekday: "narrow" })}</span><i aria-hidden="true">${d.state === "done" ? svg("tick") : ""}</i><span class="sr">${date(d.date, { weekday: "long" })}: ${said[d.state]}</span></li>`).join("")}</ol></section>`;
+}
 /** Seconds this week, counting the running timer if it was started this week. */
 const weekSoFar = (a) => a.week + (S.running?.start >= sec(weekOf(today())) ? live(a.id) : 0);
 const plan = () => leftThisWeek(S.activities.map((a) => ({ ...a, week: weekSoFar(a) })), weekOf(today()), today());
@@ -489,8 +508,13 @@ const buttons = (save, remove) => `<p class="error" role="alert"></p><div class=
 
 /** Runs something that logs time, then says so if it took an activity past a milestone. */
 async function celebrating(fn) {
-  const before = new Map(S.activities.map((a) => [a.id, a]));
+  const before = new Map(S.activities.map((a) => [a.id, a])), was = streak();
   await fn();
+  const is = streak();
+  if (is.today && is.current > was.current && is.current > 1) setTimeout(() => { // after the message it's added to
+    const said = $("#toast").firstChild;
+    if (said) said.textContent += `. ${is.current} days in a row!`;
+  });
   for (const a of S.activities) {
     const b = before.get(a.id), base = a.base_hours * 3600;
     if (!b || b.base_hours !== a.base_hours) continue; // new, or its starting hours were edited
