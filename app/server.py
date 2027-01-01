@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-VERSION = "3.2.0"
+VERSION = "3.3.0"
 STATIC = Path(__file__).resolve().parent / "static"
 DATA = Path(os.environ.get("HOURSHELF_DATA", "data")).resolve()
 DB_PATH = DATA / "hourshelf.db"
@@ -36,7 +36,8 @@ PORT = int(os.environ.get("HOURSHELF_PORT", "8080"))
 SESSION_SECONDS = 90 * 86400
 MAX_BODY = 64 * 1024
 MAX_TIME = 32503680000  # year 3000
-DEFAULTS = {"week_start": 1, "theme": "auto", "seen_week": ""}
+DEFAULTS = {"week_start": 1, "theme": "auto", "seen_week": "",
+            "timer_hours": 3, "timer_seen": 0}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS config (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -312,9 +313,18 @@ def api_timer_start(db, req):
 
 
 def api_timer_stop(db, req):
-    current = running(db)
+    """Stops the timer now, or as if it had been stopped after `seconds`. It can get a note, too."""
+    current, now = running(db), int(time.time())
     if current:
-        stop_running(db, int(time.time()))
+        end = now
+        if "seconds" in req.body:
+            longest = max(1, now - current["start"])
+            if number(req.body["seconds"], "Time spent", 1, MAX_TIME) > longest:
+                raise ApiError(400, "That's longer than the timer has been running.")
+            end = current["start"] + req.body["seconds"]
+        db.execute("UPDATE entries SET description=? WHERE id=?",
+                   (text(req.body, "note", 1000, current["note"]), current["id"]))
+        stop_running(db, end)
         current = entry_row(db, current["id"])
     return {"entry": current}
 
@@ -446,7 +456,8 @@ def api_activity_delete(db, req, item_id):
 
 def api_settings(db, req):
     s, b = get_settings(db), req.body
-    for key, allowed in (("week_start", (0, 1, 6)), ("theme", ("auto", "light", "dark"))):
+    for key, allowed in (("week_start", (0, 1, 6)), ("theme", ("auto", "light", "dark")),
+                         ("timer_hours", (0, 2, 3, 4, 6, 8))):
         if key in b:
             if b[key] not in allowed:
                 raise ApiError(400, f"{key} isn't one of the choices.")
@@ -455,6 +466,8 @@ def api_settings(db, req):
         if not isinstance(b["seen_week"], str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", b["seen_week"]):
             raise ApiError(400, "seen_week must be a date.")
         s["seen_week"] = b["seen_week"]
+    if "timer_seen" in b:  # when someone last said the timer should keep going
+        s["timer_seen"] = number(b["timer_seen"], "timer_seen", 0, MAX_TIME)
     set_config(db, "settings", json.dumps(s))
     return {"settings": s}
 

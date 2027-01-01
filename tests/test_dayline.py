@@ -130,6 +130,25 @@ class HourshelfTest(unittest.TestCase):
         _, state = self.call("GET", "/api/state?week=0&fortnight=0")
         self.assertEqual(state["settings"]["seen_week"], "2026-12-21")
 
+    def test_a_forgotten_timer_can_be_logged_with_less_time(self):
+        self.sign_in()
+        _, guitar = self.call("POST", "/api/activities", {"name": "Guitar"})
+        self.call("POST", "/api/timer/start", {"activity_id": guitar["id"]})
+        time.sleep(3)
+        # It can't be longer than the timer ran, and a refusal leaves it running.
+        self.assertEqual(self.call("POST", "/api/timer/stop", {"seconds": 9000})[0], 400)
+        self.assertEqual(self.call("POST", "/api/timer/stop", {"seconds": 0})[0], 400)
+        self.assertIsNotNone(self.call("GET", "/api/state?week=0&fortnight=0")[1]["running"])
+        status, reply = self.call("POST", "/api/timer/stop", {"seconds": 1, "note": "Scales"})
+        self.assertEqual(status, 200)
+        self.assertEqual((reply["entry"]["end"] - reply["entry"]["start"], reply["entry"]["note"]), (1, "Scales"))
+
+    def test_when_to_check_on_a_timer_is_a_setting(self):
+        self.sign_in()
+        self.assertEqual(self.call("PATCH", "/api/settings", {"timer_hours": 6, "timer_seen": 1000})[0], 200)
+        self.assertEqual(self.call("PATCH", "/api/settings", {"timer_hours": 5})[0], 400)
+        self.assertEqual(self.call("PATCH", "/api/settings", {"timer_seen": "now"})[0], 400)
+
     def set_ask_password(self, ask, password="test password"):
         status, _ = self.call("POST", "/api/access", {"ask_password": ask, "current": password})
         return status

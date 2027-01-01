@@ -6,7 +6,7 @@ const ICON = {
 };
 const svg = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 
-const S = { settings: {}, activities: [], running: null, recent: [], entries: [], year: [], yearKey: "", day: null, hide: new Set(), scroll: null, part: null, only: undefined, offset: 0, sort: "recent", all: false, offline: false };
+const S = { settings: {}, activities: [], running: null, recent: [], entries: [], year: [], yearKey: "", day: null, hide: new Set(), scroll: null, long: false, after: null, part: null, only: undefined, offset: 0, sort: "recent", all: false, offline: false };
 try { S.sort = localStorage.getItem("sort") || "recent"; } catch {}
 
 /* ---------- time ---------- */
@@ -147,6 +147,22 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme
 
 /* ---------- views ---------- */
 const brand = '<img src="/icon.svg" alt="">Hourshelf';
+/** True when a timer has run so long that it may have been forgotten, and nobody has said it hasn't. */
+const isLong = () => {
+  const r = S.running, limit = S.settings.timer_hours * 3600;
+  return !!r && limit > 0 && now() - Math.max(r.start, S.settings.timer_seen) >= limit;
+};
+function renderTimer() {
+  const r = S.running, name = r && `${esc(activity(r.activity_id)?.name ?? "Timer running")}${partName(r) ? `, ${esc(partName(r))}` : ""}`;
+  S.long = isLong();
+  $("#timer").innerHTML = !r ? "" : S.long ? `<div class="timer ask" role="alert"><p class="what"><a href="#activity/${r.activity_id}">${name}</a>: still going?<span>The timer has been running since ${clock(r.start)}.</span></p>
+    <span class="clock num" id="elapsed"></span><button class="since" data-act="keep">Yes, keep going</button><button class="go" data-act="stop">No, fix the time</button></div>`
+    : `<div class="timer"><a class="what" href="#activity/${r.activity_id}">${name}</a>
+    <span class="clock num" id="elapsed"></span><button class="since" data-act="discard">Discard</button><button class="go" data-act="stop">Stop and log</button></div>`;
+}
+/** "4:20 PM", with the day when it isn't today. */
+const clock = (t) => `${day0(new Date(t * 1000)) < today() ? `${when(t).toLowerCase() === "yesterday" ? "yesterday" : when(t)} at ` : ""}${date(new Date(t * 1000), { hour: "numeric", minute: "2-digit" })}`;
+
 function render() {
   if (!$("#view")) $("#app").innerHTML = `<div class="wrap"><header><a class="brand" href="#">${brand}</a>
       <nav aria-label="Main"><a href="#" data-page="home">Activities</a><a href="#settings" data-page="settings">Settings</a></nav>
@@ -157,9 +173,7 @@ function render() {
     (a.dataset.page === "settings") === (page() === "settings") ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   $(".logbtn").hidden = !open().length;
   hideTip();
-  const r = S.running;
-  $("#timer").innerHTML = r ? `<div class="timer"><a class="what" href="#activity/${r.activity_id}">${esc(activity(r.activity_id)?.name ?? "Timer running")}${partName(r) ? `, ${esc(partName(r))}` : ""}</a>
-    <span class="clock num" id="elapsed"></span><button class="since" data-act="discard">Discard</button><button class="go" data-act="stop">Stop and log</button></div>` : "";
+  renderTimer();
   const active = document.activeElement?.closest?.("#view [data-key]")?.dataset.key;
   $("#view").innerHTML = { home: homeView, activity: activityView, week: weekView, year: yearView, settings: settingsView }[page()]();
   if ($("#picture")) act(drawPicture);
@@ -425,7 +439,8 @@ function settingsView() {
   return `<div class="pagehead"><h1>Settings</h1></div>
   <section class="panel"><form class="settings" id="prefs">
     <label class="f">Appearance${sel("theme", [["auto", "Match this device"], ["light", "Light"], ["dark", "Dark"]])}</label>
-    <label class="f">Week starts on${sel("week_start", [[1, "Monday"], [0, "Sunday"], [6, "Saturday"]])}</label></form></section>
+    <label class="f">Week starts on${sel("week_start", [[1, "Monday"], [0, "Sunday"], [6, "Saturday"]])}</label>
+    <label class="f">Check on a timer after${sel("timer_hours", [[2, "2 hours"], [3, "3 hours"], [4, "4 hours"], [6, "6 hours"], [8, "8 hours"], [0, "Never"]])}<span class="hint">In case you forgot to stop it</span></label></form></section>
   <section class="panel"><h2>Your data</h2><p class="soft" style="margin:6px 0 16px;max-width:62ch">The backup is the whole database in one file, and the README explains how to restore it. The CSV opens in any spreadsheet app.</p>
     <div class="chips"><a class="btn" href="/api/backup" download>Download backup</a><button class="btn" data-act="csv">Download CSV</button></div></section>
   <section class="panel"><h2>Signing in</h2><form class="settings" id="access">
@@ -463,7 +478,7 @@ function openForm(html, save) {
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     const b = $("[type=submit]", form); b.disabled = true;
-    try { await celebrating(async () => { await save(new FormData(form)); dlg.close(); await load(); }); }
+    try { await celebrating(async () => { await save(new FormData(form)); dlg.close(); await load(); }); const next = S.after; S.after = null; if (next && !S.running) next(); }
     catch (e) { $(".error", form).textContent = e.message; if (!(e instanceof Failure)) console.error(e); }
     finally { b.disabled = false; }
   };
@@ -536,6 +551,32 @@ function logDialog(e = {}) {
   }));
 }
 
+/** Asks how long a forgotten timer should really have run, then logs that. */
+function fixTimer(then) {
+  const r = S.running, name = activity(r.activity_id)?.name ?? "this", max = Math.floor(live() / 60);
+  const form = openForm(`<h2>How long did you spend?</h2>
+    <p class="soft">The timer for ${esc(name)} started ${clock(r.start).replace(/^(?=\d)/, "at ")} and has been running for ${dur(live())}.</p>
+    <fieldset><legend>Time spent</legend><div class="spent"><label><input name="h" type="number" min="0" max="999" inputmode="numeric" placeholder="0">hours</label>
+      <label><input name="m" type="number" min="0" max="999" inputmode="numeric" placeholder="0">minutes</label></div>
+      <p class="hint" id="until" aria-live="polite">Your best guess is fine.</p></fieldset>
+    <label class="f">Note, if you want one<input name="note" maxlength="1000" autocomplete="off" value="${esc(r.note)}"></label>
+    ${buttons("Log time", "Discard timer")}`, async (f) => {
+    const m = (+f.get("h") || 0) * 60 + (+f.get("m") || 0);
+    if (!m) throw new Failure("Enter how much time you spent, or discard the timer.");
+    if (m > max) throw new Failure(`The timer has only been running for ${dur(live())}.`);
+    await api("POST", "timer/stop", { seconds: m * 60, note: f.get("note") });
+    toast(`Logged ${dur(m * 60)} of ${name}`);
+    if (then) S.after = then;
+  });
+  form.addEventListener("input", () => {
+    const m = (+form.h.value || 0) * 60 + (+form.m.value || 0);
+    $(".error", form).textContent = "";
+    $("#until").textContent = !m ? "Your best guess is fine." : m > max ? `That's longer than the timer has been running.` : `So you stopped at ${clock(r.start + m * 60)}.`;
+  });
+  form.h.focus();
+  $("[data-x=remove]", form).addEventListener("click", () => { dlg.close(); actions.discard(); });
+}
+
 function activityDialog(a) {
   const used = new Set(open().map((x) => x.color));
   const c = a?.color ?? [1, 2, 3, 4, 5, 6, 7, 8].find((i) => !used.has(i)) ?? (S.activities.length % 8) + 1;
@@ -586,12 +627,14 @@ const actions = {
   quick: (d) => once(async () => { await celebrating(async () => { await logged(+d.id, today(), d.m * 60, "", S.part); await load(); }); }),
   edit: (d) => { const e = [...S.entries, ...S.recent, ...S.year].find((x) => x.id === +d.id); if (e) logDialog(e); },
   new: () => activityDialog(), change: (d) => activityDialog(activity(+d.id)),
-  start: (d) => once(async () => { await api("POST", "timer/start", { activity_id: +d.id, part_id: S.part }); await load(); }),
-  stop: () => once(async () => {
+  // Starting another timer stops the one that's running, so a forgotten one gets its time fixed first.
+  start: (d) => S.long ? fixTimer(() => actions.start(d)) : once(async () => { await api("POST", "timer/start", { activity_id: +d.id, part_id: S.part }); await load(); }),
+  stop: () => S.long ? fixTimer() : once(async () => {
     let entry;
     await celebrating(async () => { ({ entry } = await api("POST", "timer/stop")); await load(); });
     if (entry) toast(`Logged ${dur(entry.end - entry.start)} of ${activity(entry.activity_id)?.name ?? "time"}`, "Edit", () => logDialog(entry));
   }),
+  keep: () => once(async () => { await api("PATCH", "settings", { timer_seen: Math.floor(now()) }); await load(); toast("Got it. The timer keeps going."); }),
   discard: () => once(async () => { await api("DELETE", `entries/${S.running.id}`); await load(); toast("Timer discarded"); }),
   seen: () => { markSeen(); render(); },
   savePicture: () => $("#picture").toBlob((blob) => {
@@ -630,7 +673,7 @@ $("#app").addEventListener("change", (e) => {
     $("[data-act=savePicture]").disabled = !$("[data-share]:checked");
     act(drawPicture);
   }
-  if (el.closest("#prefs")) act(async () => { await api("PATCH", "settings", { [el.name]: el.name === "week_start" ? +el.value : el.value }); await load(); toast("Saved"); });
+  if (el.closest("#prefs")) act(async () => { await api("PATCH", "settings", { [el.name]: el.name === "week_start" || el.name === "timer_hours" ? +el.value : el.value }); await load(); toast("Saved"); });
 });
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || dlg.open || !$("#view") || e.target.closest("input,select,textarea")) return;
@@ -666,7 +709,8 @@ function tick() {
   if (!$("#view")) return;
   const r = S.running, t = r && stopwatch(live());
   if (r && $("#elapsed").textContent !== t) $("#elapsed").textContent = t;
-  document.title = r ? `${t} ${activity(r.activity_id)?.name ?? ""}` : "Hourshelf";
+  if (isLong() !== !!S.long) { renderTimer(); $("#elapsed").textContent = t; }
+  document.title = r && S.long ? `Still going? ${activity(r.activity_id)?.name ?? ""}` : r ? `${t} ${activity(r.activity_id)?.name ?? ""}` : "Hourshelf";
   if (r) document.querySelectorAll(`[data-total="${r.activity_id}"]`).forEach((el) => { const a = activity(r.activity_id), [n, u] = hoursParts(total(a)); el.textContent = n; el.nextElementSibling.textContent = u; });
   const spent = r && $(`[data-week="${r.activity_id}"]`);
   if (spent) spent.textContent = dur(weekSoFar(activity(r.activity_id)));
