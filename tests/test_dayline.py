@@ -149,6 +149,15 @@ class HourshelfTest(unittest.TestCase):
         self.assertEqual(self.call("PATCH", "/api/settings", {"timer_hours": 5})[0], 400)
         self.assertEqual(self.call("PATCH", "/api/settings", {"timer_seen": "now"})[0], 400)
 
+    def test_days_with_sessions_are_listed(self):
+        self.sign_in()
+        self.assertEqual(self.call("GET", "/api/days")[1]["starts"], [])
+        _, guitar = self.call("POST", "/api/activities", {"name": "Guitar"})
+        for start in (90000, 90100, 1000):  # the first two are within the same quarter hour
+            self.call("POST", "/api/entries", {"activity_id": guitar["id"], "start": start, "end": start + 60})
+        self.call("POST", "/api/timer/start", {"activity_id": guitar["id"]})  # still running, so not counted
+        self.assertEqual(self.call("GET", "/api/days")[1]["starts"], [900, 90000])
+
     def set_ask_password(self, ask, password="test password"):
         status, _ = self.call("POST", "/api/access", {"ask_password": ask, "current": password})
         return status

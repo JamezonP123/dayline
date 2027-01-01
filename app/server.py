@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-VERSION = "3.3.0"
+VERSION = "3.4.0"
 STATIC = Path(__file__).resolve().parent / "static"
 DATA = Path(os.environ.get("HOURSHELF_DATA", "data")).resolve()
 DB_PATH = DATA / "hourshelf.db"
@@ -303,6 +303,12 @@ def api_entries(db, req):
     return {"entries": [dict(r) for r in rows]}
 
 
+def api_days(db, req):
+    """When each session started, to the quarter hour. That's enough to tell the day in any time zone."""
+    rows = db.execute("SELECT DISTINCT start/900*900 AS start FROM entries WHERE end IS NOT NULL ORDER BY start")
+    return {"starts": [row["start"] for row in rows]}
+
+
 def api_timer_start(db, req):
     pid = activity_ref(db, req.body)
     part = part_ref(db, req.body, pid)
@@ -517,6 +523,7 @@ def api_status(db, req):
 ROUTES = [(m, re.compile(p), f) for m, p, f in [
     ("GET", r"/api/state", api_state),
     ("GET", r"/api/entries", api_entries),
+    ("GET", r"/api/days", api_days),
     ("POST", r"/api/entries", api_entry_create),
     ("PATCH", r"/api/entries/(\d{1,15})", api_entry_update),
     ("DELETE", r"/api/entries/(\d{1,15})", api_entry_delete),
