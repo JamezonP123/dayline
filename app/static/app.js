@@ -183,6 +183,7 @@ function homeView() {
       ${list.length > 1 ? `<label><span class="sr">Order</span><select data-set="sort" data-key="sort">${Object.entries(SORTS).map(([k, l]) => `<option value="${k}" ${k === S.sort ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
       <button class="btn" data-act="new" data-key="new">New activity</button></div>
     ${summaryCard()}
+    ${weekPlan()}
     <div class="shelf">${list.map(tile).join("")}</div>
     ${S.recent.length ? calendar(S.year, true) : ""}
     ${S.recent.length ? `<section class="panel log"><h2>Recent sessions</h2>${sessions(S.recent, true)}</section>` : ""}
@@ -193,7 +194,7 @@ function tile(a) {
   const line = live(a.id) ? "Timer running" : a.last ? `Last: ${when(a.last).replace(/^(Today|Yesterday)$/, (x) => x.toLowerCase())}` : "No sessions yet";
   return `<article class="tile ${live(a.id) ? "live" : ""}" style="--c:${color(a.id)}"><a href="#activity/${a.id}" data-key="t${a.id}">
       <h2>${esc(a.name)}</h2><p class="big"><b class="num" data-total="${a.id}">${n}</b> <span>${u}</span></p>
-      <p>${line}</p><p>${a.weekly_hours ? `${dur(a.week)} of ${dur(a.weekly_hours * 3600)} this week` : `${dur(a.fortnight)} in the past two weeks`}</p></a>
+      <p>${line}</p><p>${a.weekly_hours ? `<span data-week="${a.id}">${dur(weekSoFar(a))}</span> of ${dur(a.weekly_hours * 3600)} this week` : `${dur(a.fortnight)} in the past two weeks`}</p></a>
     <button class="add" data-act="log" data-id="${a.id}" data-key="l${a.id}" aria-label="Log time for ${esc(a.name)}">${svg("plus")}Log</button>
     <div class="fill" role="img" aria-label="${esc(g.text)}" title="${esc(g.text)}"><i style="width:${g.part * 100}%"></i></div></article>`;
 }
@@ -300,6 +301,20 @@ const change = (now, before) => {
   const by = now - before;
   return Math.abs(by) < 60 ? "the same as" : `${dur(Math.abs(by))} ${by > 0 ? "more" : "less"} than`;
 };
+/** Seconds this week, counting the running timer if it was started this week. */
+const weekSoFar = (a) => a.week + (S.running?.start >= sec(weekOf(today())) ? live(a.id) : 0);
+const plan = () => leftThisWeek(S.activities.map((a) => ({ ...a, week: weekSoFar(a) })), weekOf(today()), today());
+const planLine = ({ left, days }) => !left ? "All done. Anything more is a bonus."
+  : days === 1 ? `${dur(left)} to go, and today is the last day.` : `${dur(left)} to go in ${days} days${left / days >= 60 ? `, or about ${dur(Math.ceil(left / days / 300) * 300)} a day` : ""}.`;
+/** What each weekly goal still needs. Choosing one opens the form to log it. */
+function weekPlan() {
+  const p = plan();
+  if (!p.goals.length) return "";
+  return `<section class="left" aria-label="Weekly goals"><p><b>Left this week</b> <span data-plan>${planLine(p)}</span></p><div class="chips">${p.goals.map((g) => {
+    const name = esc(activity(g.id).name);
+    return `<button class="${g.left ? "" : "done"}" data-act="log" data-id="${g.id}" data-key="g${g.id}" style="--c:${color(g.id)}" title="Log time">${g.left ? dot(color(g.id)) : svg("tick")}${name} <b class="num" data-left="${g.id}">${g.left ? dur(g.left) : "done"}</b></button>`;
+  }).join("")}</div></section>`;
+}
 /** Shown on the main page from the first day of a new week until the summary is opened or dismissed. */
 function summaryCard() {
   const w = lastWeek(), from = sec(w), to = sec(addDays(w, 7));
@@ -650,6 +665,16 @@ function tick() {
   if (r && $("#elapsed").textContent !== t) $("#elapsed").textContent = t;
   document.title = r ? `${t} ${activity(r.activity_id)?.name ?? ""}` : "Hourshelf";
   if (r) document.querySelectorAll(`[data-total="${r.activity_id}"]`).forEach((el) => { const a = activity(r.activity_id), [n, u] = hoursParts(total(a)); el.textContent = n; el.nextElementSibling.textContent = u; });
+  const spent = r && $(`[data-week="${r.activity_id}"]`);
+  if (spent) spent.textContent = dur(weekSoFar(activity(r.activity_id)));
+  if (r && $("[data-plan]")) {
+    const p = plan(), line = planLine(p), g = p.goals.find((x) => x.id === r.activity_id), el = g && $(`[data-left="${g.id}"]`);
+    if (el && !g.left !== (el.textContent === "done")) render(); // just finished: its chip changes shape and place
+    else {
+      if (el && g.left && el.textContent !== dur(g.left)) el.textContent = dur(g.left);
+      if ($("[data-plan]").textContent !== line) $("[data-plan]").textContent = line;
+    }
+  }
   const d = iso(today());
   if (seenDay && d !== seenDay && !dlg.open) { seenDay = d; act(load); }
   seenDay ||= d;

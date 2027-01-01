@@ -29,4 +29,16 @@ function weeklySummary(entries, activities, start, findMilestones) {
   return { total: length(week), previous: length(before), sessions: week.length, days, best: best.seconds ? best : null, rows, goals, reached };
 }
 
-if (typeof module !== "undefined") module.exports = { weeklySummary };
+/**
+ * What's still to do for this week's goals. Each activity needs `week`, the seconds so far.
+ * Returns { goals, left, days }: goals are { id, left }, most left first and finished ones (0) last,
+ * `left` is the total, and `days` counts today and every day after it in the week starting at `start`.
+ */
+function leftThisWeek(activities, start, today) {
+  const goals = activities.filter((a) => a.weekly_hours > 0 && !a.archived)
+    .map((a) => ({ id: a.id, left: Math.max(0, a.weekly_hours * 3600 - a.week) })).sort((a, b) => b.left - a.left);
+  const gone = Math.round((Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) - Date.UTC(start.getFullYear(), start.getMonth(), start.getDate())) / 864e5);
+  return { goals, left: goals.reduce((s, g) => s + g.left, 0), days: 7 - gone };
+}
+
+if (typeof module !== "undefined") module.exports = { weeklySummary, leftThisWeek };

@@ -1,7 +1,7 @@
 process.env.TZ = "America/New_York";
 const test = require("node:test");
 const assert = require("node:assert");
-const { weeklySummary } = require("../app/static/weekly.js");
+const { weeklySummary, leftThisWeek } = require("../app/static/weekly.js");
 const { milestones } = require("../app/static/milestones.js");
 
 const HOUR = 3600;
@@ -44,4 +44,28 @@ test("an empty week is all zeros", () => {
 test("the week the clocks change still has seven days", () => {
   const s = sum([at(7, 23, 1, 1, 3), at(8, 12, 1, 1, 3)], undefined, new Date(2026, 2, 2)); // clocks change on Sunday the 8th
   assert.deepEqual(s.days.map((d) => d.seconds / HOUR), [0, 0, 0, 0, 0, 1, 1]);
+});
+
+test("what's left this week is listed most first, with finished goals last", () => {
+  const people = [activity(1, { weekly_hours: 2, week: 2 * HOUR }), activity(2, { weekly_hours: 3, week: HOUR }), activity(3, { weekly_hours: 5, week: 0 })];
+  const l = leftThisWeek(people, monday, new Date(2026, 11, 24, 18));
+  assert.deepEqual(l.goals, [{ id: 3, left: 5 * HOUR }, { id: 2, left: 2 * HOUR }, { id: 1, left: 0 }]);
+  assert.equal(l.left, 7 * HOUR);
+  assert.equal(l.days, 4); // Thursday to Sunday
+});
+
+test("time past one goal doesn't make up for another", () => {
+  const people = [activity(1, { weekly_hours: 1, week: 9 * HOUR }), activity(2, { weekly_hours: 1, week: 0 })];
+  assert.equal(leftThisWeek(people, monday, monday).left, HOUR);
+});
+
+test("only activities with a weekly goal that aren't archived are included", () => {
+  const people = [activity(1, { week: 0 }), activity(2, { weekly_hours: 1, week: 0, archived: 1 })];
+  assert.deepEqual(leftThisWeek(people, monday, monday).goals, []);
+});
+
+test("days left run from 7 to 1, through a clock change", () => {
+  const start = new Date(2026, 2, 2);
+  assert.equal(leftThisWeek([], start, start).days, 7);
+  assert.equal(leftThisWeek([], start, new Date(2026, 2, 8, 23)).days, 1);
 });
