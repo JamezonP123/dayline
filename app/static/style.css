@@ -51,6 +51,7 @@ nav a[aria-current]{color:var(--ink);background:var(--surface)}
 /* only present while a timer runs */
 .timer{display:flex;align-items:center;gap:20px;background:var(--run);color:var(--on-run);border-radius:14px;padding:12px 12px 12px 24px;margin-bottom:4px;--accent:#10302A}
 .timer .what{font-weight:600;font-size:19px;text-decoration:none;margin-right:auto;overflow-wrap:anywhere}
+.timer .what span{display:block;font-weight:400;font-size:16px}.timer .what a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}.timer p.what{margin:0 auto 0 0}
 .timer .clock{font:600 30px/1 var(--num)}
 .timer .since{text-decoration:underline;text-underline-offset:3px;padding:12px 0}
 .go{height:48px;padding:0 20px;border-radius:9px;background:#10302A;color:#fff;font-weight:600;white-space:nowrap}
@@ -117,7 +118,7 @@ label.f>input,label.f>select{margin-top:5px;font-weight:400;font-size:16px}
 .spent{display:flex;gap:18px;margin-top:5px}
 .spent label{display:flex;align-items:center;gap:8px}
 .spent input{width:92px!important;height:56px!important;font:600 26px/1 var(--num)}
-fieldset .chips{margin-top:10px}
+fieldset .chips{margin-top:10px}.spent+.hint{margin-top:9px}
 .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .sums{display:flex;flex-wrap:wrap;gap:16px 48px;margin:0}
 .sums dt{color:var(--soft);font-size:15px}
@@ -237,7 +238,7 @@ legend{font-weight:500;font-size:15px;padding:0}
   nav a{padding:10px}.logbtn{margin-left:8px;padding:0 12px}
   .pagehead h1{width:100%;font-size:25px}
   .pagehead label{margin-right:auto}
-  .timer{flex-wrap:wrap;gap:8px 16px;padding:14px 16px}.timer .what{width:100%}.timer .clock{margin-right:auto}
+  .timer{flex-wrap:wrap;gap:8px 16px;padding:14px 16px}.timer .what{width:100%}.ask .go{width:100%}.timer .clock{margin-right:auto}
   .shelf{grid-template-columns:minmax(0,1fr);gap:12px}
   .tile h2{min-height:0}.big{margin:8px 0 8px}
   .words{padding:20px 4px 6px;font-size:18px}

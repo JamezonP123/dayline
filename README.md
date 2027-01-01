@@ -12,7 +12,7 @@
 
 ## What it does
 
-- **Counts hours** for each activity, starting from what you've already put in. Log time with one click, or run a timer.
+- **Counts hours** for each activity, starting from what you've already put in. Log time with one click, or run a timer. If you forget to stop it, Hourshelf asks and lets you fix the time.
 - **Splits them up**, such as reading, listening and flashcards inside Learning Japanese.
 - **Tracks goals:** a total, a weekly amount, or both. The main page shows what each weekly goal still needs. It works out when you'll get there at your current pace.
 - **Marks milestones** at 10, 25, 50, 100 hours and beyond, with the date you reached each one.
