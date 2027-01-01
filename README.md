@@ -16,7 +16,7 @@
 - **Splits them up**, such as reading, listening and flashcards inside Learning Japanese.
 - **Tracks goals:** a total, a weekly amount, or both. The main page shows what each weekly goal still needs. It works out when you'll get there at your current pace.
 - **Marks milestones** at 10, 25, 50, 100 hours and beyond, with the date you reached each one.
-- **Looks back** with a calendar of the year, a summary each week, and a year in review you can save as a picture.
+- **Looks back** with a calendar of the year, a summary each week, and a year in review you can save as a picture. Both open with a few cheerful sentences about how it went, written by Hourshelf itself from your hours and notes. No AI service is involved.
 - **Lets you leave:** download everything as a CSV file or a full backup.
 
 It works on phones, and has a light and a dark look.

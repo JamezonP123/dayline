@@ -26,7 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 STATIC = Path(__file__).resolve().parent / "static"
 DATA = Path(os.environ.get("HOURSHELF_DATA", "data")).resolve()
 DB_PATH = DATA / "hourshelf.db"
